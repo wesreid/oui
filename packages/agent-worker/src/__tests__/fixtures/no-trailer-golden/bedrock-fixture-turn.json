@@ -57,7 +57,7 @@
           {
             "toolSpec": {
               "name": "ui_act",
-              "description": "Runs one action of the user’s page, as the user would. `action` is an action id from the page’s index; `input` is what it takes. The index line says what an action takes in outline: when that is not enough to write its input, call ui_describe first. The answer says what happened, what the page now offers where that changed, and what it shows.",
+              "description": "Runs one action of the user’s page, as the user would. `action` is an action id from the page’s index; `input` is what it takes. An index line says everything its action takes unless it shows \"object\", \"list\", \"one of N\" or \"+N more\", or its surface lists the action by id only: act on any other line straight away, and call ui_describe first only for those. The answer says what happened, what the page now offers where that changed, and what it shows.",
               "inputSchema": {
                 "json": {
                   "type": "object",
@@ -82,7 +82,7 @@
           {
             "toolSpec": {
               "name": "ui_describe",
-              "description": "Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). Describe an action before the first time you use it, unless its line in the index already says everything it takes. Up to 8 actions a call.",
+              "description": "Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). An index line says everything its action takes unless it shows \"object\", \"list\", \"one of N\" or \"+N more\", or its surface lists the action by id only: describe an action only then, or once a call to it was refused for its input. Up to 8 actions a call.",
               "inputSchema": {
                 "json": {
                   "type": "object",
@@ -302,7 +302,7 @@
           {
             "toolSpec": {
               "name": "ui_act",
-              "description": "Runs one action of the user’s page, as the user would. `action` is an action id from the page’s index; `input` is what it takes. The index line says what an action takes in outline: when that is not enough to write its input, call ui_describe first. The answer says what happened, what the page now offers where that changed, and what it shows.",
+              "description": "Runs one action of the user’s page, as the user would. `action` is an action id from the page’s index; `input` is what it takes. An index line says everything its action takes unless it shows \"object\", \"list\", \"one of N\" or \"+N more\", or its surface lists the action by id only: act on any other line straight away, and call ui_describe first only for those. The answer says what happened, what the page now offers where that changed, and what it shows.",
               "inputSchema": {
                 "json": {
                   "type": "object",
@@ -327,7 +327,7 @@
           {
             "toolSpec": {
               "name": "ui_describe",
-              "description": "Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). Describe an action before the first time you use it, unless its line in the index already says everything it takes. Up to 8 actions a call.",
+              "description": "Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). An index line says everything its action takes unless it shows \"object\", \"list\", \"one of N\" or \"+N more\", or its surface lists the action by id only: describe an action only then, or once a call to it was refused for its input. Up to 8 actions a call.",
               "inputSchema": {
                 "json": {
                   "type": "object",

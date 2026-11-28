@@ -177,7 +177,14 @@ function valueSummary(schema: JSONSchema): string {
       : shown;
   }
   const union = unionOf(schema);
-  if (union) return `one of ${union.length}`;
+  if (union) {
+    // A value that may be left empty is its one other member, said with "null|" before it: "one of 2" names
+    // neither, so a model asked what a box takes had to describe it first (ADR-0348 step 2, 2026-11-28).
+    const others = union.filter((m) => typeOf(m) !== "null");
+    if (others.length === 1 && others.length < union.length)
+      return `null|${valueSummary(others[0])}`;
+    return `one of ${union.length}`;
+  }
   const type = typeOf(schema);
   if (type === "number" || type === "integer") {
     const { minimum: min, maximum: max } = schema;
@@ -204,9 +211,76 @@ function valueSummary(schema: JSONSchema): string {
     return schema.items ? `list of ${valueSummary(schema.items)}` : "list";
   if (type === "object") {
     const n = Object.keys(schema.properties ?? {}).length;
-    return n > 0 ? `object(${n})` : "object";
+    return (
+      (n > 0 && smallObjectSummary(schema)) ||
+      (n > 0 ? `object(${n})` : "object")
+    );
   }
   return type || "any";
+}
+
+/** The most fields an object said in full on a line has, and the most characters that takes. */
+const INLINE_OBJECT_FIELDS = 4;
+const INLINE_OBJECT_CHARS = 56;
+
+/**
+ * A small object of plain fields said in full, so a line that takes one is all a model needs:
+ * `{x y w h: number 0–1 fraction}` when every field is a number in one unit (the range spans
+ * them all), else each field with its type, `{name; size?: number 0–100}`. Fields are parted
+ * by spaces and ";", never ", ", which parts an input's properties. Null for an object with
+ * more fields, a field that is itself an object, list or union, or one too long for a line:
+ * that stays `object(n)`, and its definition says the rest.
+ */
+function smallObjectSummary(schema: JSONSchema): string | null {
+  const properties = schema.properties ?? {};
+  const names = Object.keys(properties);
+  if (
+    names.length > INLINE_OBJECT_FIELDS ||
+    schema.additionalProperties === true
+  )
+    return null;
+  const fields = names.map((n) => properties[n]);
+  const plain = (f: JSONSchema) =>
+    !unionOf(f) &&
+    !rowListOf(f) &&
+    ["number", "integer", "string", "boolean"].includes(typeOf(f));
+  if (!fields.every(plain)) return null;
+  const required = new Set(schema.required ?? []);
+  const allRequired = names.every((n) => required.has(n));
+  const numeric = fields.every(
+    (f) => (typeOf(f) === "number" || typeOf(f) === "integer") && !f.enum,
+  );
+  const units = new Set(fields.map(unitOf));
+  const types = new Set(fields.map(typeOf));
+  let text: string;
+  if (allRequired && numeric && units.size === 1 && types.size === 1) {
+    const mins = fields.map((f) => f.minimum);
+    const maxes = fields.map((f) => f.maximum);
+    const min = mins.every((m) => m !== undefined)
+      ? Math.min(...(mins as number[]))
+      : undefined;
+    const max = maxes.every((m) => m !== undefined)
+      ? Math.max(...(maxes as number[]))
+      : undefined;
+    const range =
+      min !== undefined && max !== undefined
+        ? ` ${min}–${max}`
+        : min !== undefined
+          ? ` ≥${min}`
+          : max !== undefined
+            ? ` ≤${max}`
+            : "";
+    text = `{${names.join(" ")}: ${typeOf(fields[0])}${range}${unitOf(fields[0])}}`;
+  } else {
+    text = `{${names
+      .map((n) => {
+        const summary = valueSummary(properties[n]);
+        const name = `${n}${required.has(n) ? "" : "?"}`;
+        return summary === "string" ? name : `${name}: ${summary}`;
+      })
+      .join("; ")}}`;
+  }
+  return text.length <= INLINE_OBJECT_CHARS ? text : null;
 }
 
 /**

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { surfaceIndex, type OUISurface } from 'oui-spec/spec';
 import {
+  COMPACT_LINES_NOTE,
   definitionKey,
   indexDiff,
   indexLine,
@@ -135,20 +136,53 @@ describe('an index over what the model is given', () => {
     expect(indexText(page, 1_000_000)).not.toContain('listed by id only');
   });
 
-  it('lists the frame by id before any page or room', () => {
+  /** A surface whose lines say each action's name and what it takes, without what it does. */
+  const compact = (text: string, id: string) =>
+    text.includes(`${id} (${id}; ${COMPACT_LINES_NOTE}`) && /\n- 0 \(value\)\n/.test(text.slice(text.indexOf(`${id} (${id}; `)));
+  /** Shortened either way: compact lines, or ids only. */
+  const shortened = (text: string, id: string) => compact(text, id) || idsOnly(text, id);
+
+  it('first leaves out what each line says an action does, keeping its name and what it takes, then lists by id', () => {
+    const whole = indexText(page, Infinity).length;
+    // Just over: the frame's lines go compact, and nothing is listed by id.
+    const over = indexText(page, whole - 1);
+    expect(compact(over, 'shell:Frame')).toBe(true);
+    expect(over).not.toContain('listed by id only');
+    expect(over.length).toBeLessThanOrEqual(whole - 1);
+    // With every surface compact, nothing is listed by id: that is the least the index takes before it does.
+    const allCompact = (() => {
+      let lo = 0;
+      let hi = whole;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (indexText(page, mid).includes('listed by id only')) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    })();
+    const leastCompact = indexText(page, allCompact);
+    for (const s of page.filter((s) => s.index.length >= 20)) expect(compact(leastCompact, s.id)).toBe(true);
+    expect(allCompact).toBeLessThan(whole / 2);
+    // Past it, surfaces are listed by id, the frame first, the studio docked last of all.
+    const tight = indexText(page, allCompact - 1);
+    expect(idsOnly(tight, 'shell:Frame')).toBe(true);
+    expect(compact(tight, 'room:studio')).toBe(true);
+  });
+
+  it('lists the frame shortened before any page or room', () => {
     const whole = indexText(page, Infinity).length;
     const text = indexText(page, whole - 1);
-    expect(idsOnly(text, 'shell:Frame')).toBe(true);
-    expect(idsOnly(text, 'room:editor')).toBe(false);
-    expect(idsOnly(text, 'room:studio')).toBe(false);
+    expect(shortened(text, 'shell:Frame')).toBe(true);
+    expect(shortened(text, 'room:editor')).toBe(false);
+    expect(shortened(text, 'room:studio')).toBe(false);
   });
 
   it('keeps the lines of what mounted last, the studio docked on the page, longest', () => {
     const studio = indexText([surface('room:studio', 200)], Infinity).length;
     const text = indexText(page, studio + 6_500);
-    expect(idsOnly(text, 'room:editor')).toBe(true);
-    expect(idsOnly(text, 'page:Editor')).toBe(true);
-    expect(idsOnly(text, 'room:studio')).toBe(false);
+    expect(shortened(text, 'room:editor')).toBe(true);
+    expect(shortened(text, 'page:Editor')).toBe(true);
+    expect(shortened(text, 'room:studio')).toBe(false);
   });
 
   it('keeps every action findable, whatever it lists by id', () => {

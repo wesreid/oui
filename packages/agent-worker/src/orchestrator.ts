@@ -111,6 +111,7 @@ import {
   ambiguousNameError,
   DEFAULT_INDEX_CHARS,
   indexText,
+  LINE_SAYS_ALL,
   pageActions,
   pageFingerprint,
   resolveActionName,
@@ -1575,8 +1576,8 @@ export async function runAgentTurn(
     return dynamicTool({
       description:
         'Runs one action of the user’s page, as the user would. `action` is an action id from the page’s index; `input` is what it takes. ' +
-        'The index line says what an action takes in outline: when that is not enough to write its input, call ' +
-        `${UI_DESCRIBE_TOOL} first. The answer says what happened, what the page now offers where that changed, and what it shows.`,
+        `${LINE_SAYS_ALL}: act on any other line straight away, and call ${UI_DESCRIBE_TOOL} first only for those. ` +
+        `The answer says what happened, what the page now offers where that changed, and what it shows.`,
       inputSchema: jsonSchema({
         type: 'object',
         properties: {
