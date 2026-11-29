@@ -4,7 +4,7 @@
 
 ### Patch Changes
 
-- An index line says what a model needs to act on it without describing first, wherever the definition allows (ADR-0348 step 2, measured on the 2026-11-28 screen):
+- An index line says what a model needs to act on it without describing first, wherever the definition allows (measured on a screen of three models, 2026-11-28):
   - oui-spec: a value that may be left empty is said as `null|<its other member>` in place of "one of 2", and a small object of plain fields (at most 4) is said in full, `{x y w h: number 0–1 fraction}`, in place of `object(4)`.
   - agent-worker: an index over its budget first leaves out what each line says an action does, keeping its name and what it takes, and only then lists surfaces by id. A whole Storyboard (399 actions) was listed by id only, so every turn on it described first.
   - agent-worker: the one rule for when to describe is said by what a line shows: describe only for a line that shows "object", "list", "one of N" or "+N more", an action listed by id only, or one whose call was refused for its input (`LINE_SAYS_ALL`, in `ui_act`'s and `ui_describe`'s descriptions).

@@ -296,7 +296,7 @@ export const COMPACT_LINES_NOTE = 'its lines give each action’s name and what 
  * When a line is not enough to act on: the one rule the model is given, in `ui_act`'s and `ui_describe`'s
  * descriptions. A line says each input with its type, range, choices, row list or fields, so what it leaves
  * out is only what it marks: an object or list it does not open, a union it counts, inputs past the first few,
- * or a surface listed by id only. Measured (ADR-0348 step 2, 2026-11-28): "unless its line already says
+ * or a surface listed by id only. Measured (2026-11-28, three models): "unless its line already says
  * everything it takes" left that to judgment, and Haiku described lines that said everything.
  */
 export const LINE_SAYS_ALL =
@@ -418,7 +418,7 @@ export function indexText(page: readonly PageSurface[], maxChars: number = DEFAU
     .map((entry, at) => ({ entry, at }))
     .sort((a, b) => surfaceRank(b.entry.surface.id, undefined) - surfaceRank(a.entry.surface.id, undefined) || a.at - b.at);
   // First each surface's lines lose what they say an action does, and keep its name and what it takes: a line
-  // that says what it takes is acted on without a describe, which an id alone never is (ADR-0348 step 2, the
+  // that says what it takes is acted on without a describe, which an id alone never is (measured 2026-11-28, the
   // Storyboard with every section open, 2026-11-28). Only then are surfaces listed by id only.
   for (const { entry } of shortestFirst) {
     if (total <= maxChars) break;

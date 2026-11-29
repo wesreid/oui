@@ -247,7 +247,7 @@ describe("an action’s index entry", () => {
   });
 
   it("says a small object's fields and a value that may be left empty, so the line is all a model needs", () => {
-    // The Storyboard's "Mark a region" box (ADR-0348 step 2): its line said "value: one of 2", and every model that
+    // A Storyboard's "Mark a region" box (measured 2026-11-28): its line said "value: one of 2", and every model that
     // drew one described it first.
     const fraction = (minimum: number) => ({ type: "number" as const, minimum, maximum: 1, "x-unit": "fraction" });
     const box = {

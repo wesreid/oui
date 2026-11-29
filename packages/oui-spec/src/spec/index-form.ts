@@ -179,7 +179,7 @@ function valueSummary(schema: JSONSchema): string {
   const union = unionOf(schema);
   if (union) {
     // A value that may be left empty is its one other member, said with "null|" before it: "one of 2" names
-    // neither, so a model asked what a box takes had to describe it first (ADR-0348 step 2, 2026-11-28).
+    // neither, so a model asked what a box takes had to describe it first (measured 2026-11-28).
     const others = union.filter((m) => typeOf(m) !== "null");
     if (others.length === 1 && others.length < union.length)
       return `null|${valueSummary(others[0])}`;

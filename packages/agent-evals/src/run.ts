@@ -305,12 +305,19 @@ function agentParts(config: EvalAgentConfig): Omit<EvalAgentConfig, 'tools' | 'a
 /** The SDK's own interaction tools (`present_options`, `confirm_action`, …): they reach no backend, so with no stub they run as they are. */
 const INTERACTION_TOOLS = new Set(loadBuiltinTools().map((t) => t.name));
 
-/** The choice buttons among a turn's calls. */
-const choicesOf = (calls: ReadonlyArray<{ name: string; args: Record<string, unknown> }>): EvalChoices[] =>
+/**
+ * The SDK's tools that show the person a card: `present_options`, and `request_user_decision`, which runs as one
+ * (its `question` the card's prompt). What either says is shown to the person, as its reply is.
+ */
+const CARD_TOOLS = new Set(['present_options', 'request_user_decision']);
+
+/** The choice cards among a turn's calls. */
+export const choicesOf = (calls: ReadonlyArray<{ name: string; args: Record<string, unknown> }>): EvalChoices[] =>
   calls
-    .filter((c) => c.name === 'present_options')
+    .filter((c) => CARD_TOOLS.has(c.name))
     .map((c) => {
-      const { context, prompt, options } = c.args as { context?: unknown; prompt?: unknown; options?: unknown };
+      const { context, options } = c.args as { context?: unknown; options?: unknown };
+      const prompt = c.name === 'request_user_decision' ? (c.args as { question?: unknown }).question : (c.args as { prompt?: unknown }).prompt;
       return {
         question: [context, prompt].filter((part): part is string => typeof part === 'string' && part.trim() !== '').join('\n\n'),
         options: (Array.isArray(options) ? options : []).map((o: Record<string, unknown>) => ({
