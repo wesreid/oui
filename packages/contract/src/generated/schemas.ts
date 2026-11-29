@@ -141,6 +141,11 @@ export const CONTRACT_SCHEMAS = {
         "description": "The unit a number is in: `px`, `%`, `°`.",
         "type": "string"
       },
+      "x-engine-parameter": {
+        "description": "On a room action's input property: the setting of the action's engine it sets, by the setting's id in the app's engine catalog (`engine-catalog.json`). The generator gives the property that setting's range, unit, options, default and words where the room's own schema leaves them out, and refuses an id none of the capability's engines has.",
+        "type": "string",
+        "minLength": 1
+      },
       "x-space": {
         "description": "The frame a length, a point or a fraction is measured in, in the room's own words: `artboard` (from its top left), `canvas`, `layer` (the layer's own content), `artboard-fraction` (0–1 of the artboard's width and height). A room names its spaces in its description or a recipe.",
         "type": "string"
@@ -533,6 +538,21 @@ export const CONTRACT_SCHEMAS = {
       "confirm": {
         "description": "It changes what the person is working in (their account, project or role) rather than their work; the assistant asks before using it.",
         "type": "boolean"
+      },
+      "capability": {
+        "description": "The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`) names it: its knowledge says which engine does the work, and each engine's knowledge says where it is used. A build with a catalog refuses one it does not name.",
+        "type": "string",
+        "minLength": 1
+      },
+      "task": {
+        "description": "Which of that capability's engines' tasks it does, by the task's id; absent when it does whatever the person chooses. Needs `capability`, and a build with a catalog refuses a task none of the capability's engines does.",
+        "type": "string",
+        "minLength": 1
+      },
+      "parameter": {
+        "description": "For a field that sets one of the engine's settings: the setting's id. With a catalog, the field's input schema gets that setting's range (narrowed to the control's own), unit, options, default and words where the control's props leave them out, and the build refuses a setting none of the capability's engines has, or one whose type is not the field's. Needs `capability`.",
+        "type": "string",
+        "minLength": 1
       },
       "item": {
         "description": "Set when the control is one of a list's rows: which row.",
@@ -1643,6 +1663,16 @@ export const CONTRACT_SCHEMAS = {
               "destructive": {
                 "description": "It removes or replaces something the person made; running it needs the person's approval.",
                 "type": "boolean"
+              },
+              "capability": {
+                "description": "The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`) names it, as a control's binding names it (`agent-binding.json`).",
+                "type": "string",
+                "minLength": 1
+              },
+              "task": {
+                "description": "Which of that capability's engines' tasks it does, by the task's id. Needs `capability`.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [
@@ -2265,6 +2295,21 @@ export const CONTRACT_SCHEMAS = {
             "description": "One of a list's rows: the action takes the row as `item`.",
             "type": "boolean"
           },
+          "capability": {
+            "description": "The capability it runs on, as its binding or room catalog declares it (`agent-binding.json`): the knowledge's `engines` say what that capability's engines do.",
+            "type": "string",
+            "minLength": 1
+          },
+          "task": {
+            "description": "Which of the capability's engines' tasks it does, as declared.",
+            "type": "string",
+            "minLength": 1
+          },
+          "parameter": {
+            "description": "The engine setting a field sets, as its binding declares it: its input carries the setting's range, unit, options and default from the catalog.",
+            "type": "string",
+            "minLength": 1
+          },
           "reach": {
             "description": "How a person gets to it, from the page.",
             "type": "array",
@@ -2454,6 +2499,13 @@ export const CONTRACT_SCHEMAS = {
         "items": {
           "$ref": "#/$defs/PageKnowledge"
         }
+      },
+      "engines": {
+        "description": "The engines the app's features run on, a feature each, from the app's engine catalog (`models`): present only when the config names one. Not part of any page's knowledge: a page names the features it uses (`PageKnowledge.engines`), its turn carries each one's summary, and the whole of one is read by its name with `oui.guide` or found with `oui.find`.",
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/EngineKnowledge"
+        }
       }
     },
     "required": [
@@ -2589,6 +2641,170 @@ export const CONTRACT_SCHEMAS = {
         ],
         "additionalProperties": false
       },
+      "EngineKnowledge": {
+        "description": "What one feature's engines can do: a paragraph for any page that uses it, everything about each of its variants, and where in the app it is used.",
+        "type": "object",
+        "properties": {
+          "title": {
+            "description": "The feature's name (`Engine.feature`): how a page, `oui.guide` and `oui.find` name it.",
+            "type": "string",
+            "minLength": 1
+          },
+          "capabilities": {
+            "description": "The capabilities its engines run, as controls and room actions declare them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "variants": {
+            "description": "Its variants' names, when it has more than one.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "summary": {
+            "description": "One paragraph: what it does and its tasks, carried on every page that uses it.",
+            "$ref": "#/$defs/KnowledgeEntry"
+          },
+          "detail": {
+            "description": "Each variant in full: what it does, each task with the inputs it takes and its limits, each input, each setting with its range, the limits, and how to write its prompt.",
+            "$ref": "#/$defs/KnowledgeEntry"
+          },
+          "tasks": {
+            "description": "Its variants' tasks, once each by capability and id, in their words: what the app-wide search joins to a control that declares one, and finds the feature by.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineTaskWords"
+            }
+          },
+          "inputs": {
+            "description": "What its variants take, once each by label: what the app-wide search says a feature takes, and finds it by.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineInputWords"
+            }
+          },
+          "usedBy": {
+            "description": "Every control and room action that runs on it, on every page it is on.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineUse"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "capabilities",
+          "summary",
+          "detail",
+          "tasks",
+          "inputs",
+          "usedBy"
+        ],
+        "additionalProperties": false
+      },
+      "EngineTaskWords": {
+        "description": "One task of a feature's engines, as the search reads it.",
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "takes": {
+            "description": "What the task takes, when it says: each input's label, \"(required)\" when it must be given, and how many it takes at most. A control that does the task is found with it, and its result says it.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "capability",
+          "id",
+          "label",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "EngineInputWords": {
+        "description": "One thing a feature's engines take, as the search reads it and a result says it.",
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "engine-catalog.json#/$defs/EngineInputKind"
+          },
+          "maxCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "kind",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "EngineUse": {
+        "description": "One control or room action that runs on a feature's engine, where a person finds it.",
+        "type": "object",
+        "properties": {
+          "surface": {
+            "description": "The page (or frame) surface it is on.",
+            "type": "string"
+          },
+          "page": {
+            "description": "That page's title.",
+            "type": "string"
+          },
+          "route": {
+            "description": "That page's first route.",
+            "type": "string"
+          },
+          "tool": {
+            "description": "The action's tool name.",
+            "type": "string"
+          },
+          "title": {
+            "description": "The action's title.",
+            "type": "string"
+          },
+          "where": {
+            "description": "Where on the page a person finds it: its room, tab, dialog or menu path, in words; empty when it is on the page itself.",
+            "type": "string"
+          },
+          "task": {
+            "description": "The task it does, by the task's label, when it declares one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "surface",
+          "page",
+          "route",
+          "tool",
+          "title",
+          "where"
+        ],
+        "additionalProperties": false
+      },
       "PageKnowledge": {
         "description": "What the assistant knows of one page, or one part of the app's frame.",
         "type": "object",
@@ -2638,6 +2854,13 @@ export const CONTRACT_SCHEMAS = {
           "gates": {
             "description": "Its gated routes, each with its gates, as its manifest surface has them. Absent when none of its routes is gated.",
             "$ref": "oui-manifest.json#/$defs/RouteGates"
+          },
+          "engines": {
+            "description": "The features whose engines its controls and rooms run on, by title (`EngineKnowledge.title`). Absent when it uses none.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -2648,6 +2871,364 @@ export const CONTRACT_SCHEMAS = {
           "relationships",
           "recipes",
           "adjacent"
+        ],
+        "additionalProperties": false
+      }
+    }
+  } as ContractSchemaDocument,
+  'engine-catalog.json': {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://schemas.closurestudio.ai/oui/v1/engine-catalog.json",
+    "title": "EngineCatalog",
+    "description": "The engines an app's features run on (the models behind its generators, editors and voices), as the app's own build emits them from where they are declared, named in `oui.config.json` under `models`. The generator joins each engine to the controls and room actions that declare its `capability` (and `task`), and emits what each engine can do, its inputs, settings, limits and prompting rules, as the knowledge's `engines`, so the assistant can answer what any feature can do anywhere in the app and find where it is used. Every word here is the app's customer words: an engine's `id` is a stable key the knowledge never shows. An engine whose `availability` is `unavailable` is left out of the knowledge, and so are its controls' notes.",
+    "type": "object",
+    "properties": {
+      "engines": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Engine"
+        }
+      }
+    },
+    "required": [
+      "engines"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Engine": {
+        "description": "One engine, one variant of a feature: what it does, the tasks it does, what it takes, and the settings and limits it has.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "A stable key, unique in the catalog. Never shown: the knowledge names an engine by its feature and variant.",
+            "type": "string",
+            "minLength": 1
+          },
+          "capability": {
+            "description": "What controls and room actions name to say they run on it (their `capability`). Several engines may share one: a control naming it runs on whichever the person or the app chooses, and the knowledge says each.",
+            "type": "string",
+            "minLength": 1
+          },
+          "feature": {
+            "description": "The feature's name as people see it (\"Studio Imaging\"): engines that share it are one entry of the knowledge, a section each.",
+            "type": "string",
+            "minLength": 1
+          },
+          "variant": {
+            "description": "This variant's name within the feature (\"Fast\", \"Expressive\"), when the feature has more than one.",
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "description": "What it does, in customer words: one paragraph naming every task.",
+            "type": "string",
+            "minLength": 1
+          },
+          "tasks": {
+            "description": "The tasks it does, each one way of using it. Empty when it does one thing, said by `description`.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineTask"
+            }
+          },
+          "inputs": {
+            "description": "Everything it takes besides its settings: the prompt, pictures, a mask, a recording.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineInput"
+            }
+          },
+          "parameters": {
+            "description": "Its settings, each with its range or options.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineParameter"
+            }
+          },
+          "limits": {
+            "description": "Limits on what it makes or takes, whatever the task: an output area, a length.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineLimit"
+            }
+          },
+          "prompting": {
+            "description": "How to write its prompt, a rule each, as its makers document it.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "availability": {
+            "description": "Whether people can use it: `general` (the default), `limited` (say `availabilityNote`), or `unavailable` (left out of the knowledge).",
+            "enum": [
+              "general",
+              "limited",
+              "unavailable"
+            ]
+          },
+          "availabilityNote": {
+            "description": "Who can use it, or when, for a `limited` engine.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "capability",
+          "feature",
+          "description",
+          "tasks",
+          "inputs",
+          "parameters"
+        ],
+        "additionalProperties": false
+      },
+      "EngineTask": {
+        "description": "One task an engine does: its own words, which inputs it takes and which settings apply.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "What a control or room action names as its `task`; unique among the engine's tasks.",
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "description": "What people call it (\"Edit by instruction\").",
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "description": "What it does, in a sentence or two.",
+            "type": "string",
+            "minLength": 1
+          },
+          "inputs": {
+            "description": "Which of the engine's inputs it takes, by id: each `required`, `optional` or `refused`. An input it does not name is optional.",
+            "type": "object",
+            "additionalProperties": {
+              "enum": [
+                "required",
+                "optional",
+                "refused"
+              ]
+            }
+          },
+          "parameters": {
+            "description": "Which of the engine's settings apply, by id. Absent: all of them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "limits": {
+            "description": "Limits of this task only (\"Output area: at most 1,048,576 pixels with two or more references\").",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineLimit"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "EngineInput": {
+        "description": "One thing an engine takes: what it is, what kind of thing gives it, and how many.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "Unique among the engine's inputs.",
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "description": "What people call it (\"Reference pictures\").",
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "$ref": "#/$defs/EngineInputKind"
+          },
+          "maxCount": {
+            "description": "How many it takes at most; absent for one.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": {
+            "description": "What it does to the result, and what makes a good one.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "EngineInputKind": {
+        "description": "What gives an input: words, a picture, a mask, a recording, a video or another file.",
+        "enum": [
+          "text",
+          "picture",
+          "mask",
+          "audio",
+          "video",
+          "file"
+        ]
+      },
+      "EngineParameter": {
+        "description": "One setting of an engine: its type, its range or options, its default and what it changes.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "Unique among the engine's settings.",
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "description": "What people call it (\"Seed\").",
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "description": "Its value's type: a choice among `options` is a `string` with options.",
+            "enum": [
+              "integer",
+              "number",
+              "boolean",
+              "string"
+            ]
+          },
+          "range": {
+            "$ref": "#/$defs/EngineRange"
+          },
+          "unit": {
+            "description": "The unit of its value (\"seconds\", \"pixels\").",
+            "type": "string",
+            "minLength": 1
+          },
+          "options": {
+            "description": "The values it takes, when it is a choice.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineOption"
+            },
+            "minItems": 1
+          },
+          "default": {
+            "description": "What it is when nothing sets it.",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "description": {
+            "description": "What it changes in the result.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "type",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "EngineRange": {
+        "description": "The values a number takes: from `min` to `max`, in steps of `step`.",
+        "type": "object",
+        "properties": {
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "EngineOption": {
+        "description": "One value a choice takes.",
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "label": {
+            "description": "What people call it; the value when absent.",
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "EngineLimit": {
+        "description": "One limit: what it bounds, and its least, its most, or both (the generator refuses one with neither).",
+        "type": "object",
+        "properties": {
+          "label": {
+            "description": "What it bounds (\"Output area\").",
+            "type": "string",
+            "minLength": 1
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "unit": {
+            "description": "Its unit (\"pixels\", \"seconds\").",
+            "type": "string",
+            "minLength": 1
+          },
+          "when": {
+            "description": "When it applies, if not always (\"with two or more references\").",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "label"
         ],
         "additionalProperties": false
       }
@@ -2768,6 +3349,12 @@ export const CONTRACT_SCHEMAS = {
         "type": "integer",
         "minimum": 2000,
         "maximum": 20000
+      },
+      "models": {
+        "description": "The app's engine catalog (`engine-catalog.json`): the engines its features run on, by module path or a path inside the app, as `apiSpec` is named. The generator joins each engine to the controls and room actions that declare its `capability`, refuses a `capability` or `task` the catalog does not name, and emits the knowledge's `engines`: what each feature can do, its inputs, settings, limits and prompting rules, and where it is used. Absent: the app names no engines, and a declared `capability` is carried as it is.",
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
       },
       "appCatalogs": {
         "description": "Room catalogs the app itself declares (tier 3, a page's own editor), each loaded through the app's own Vite config so its modules resolve as the app build resolves them: the app needs `vite` among its own dependencies. Only their declarations are read. Default none.",
@@ -5932,7 +6519,20 @@ export const CONTRACT_TYPES = {
   KnowledgeEntry: 'generated-knowledge.json#/$defs/KnowledgeEntry',
   AppMapLine: 'generated-knowledge.json#/$defs/AppMapLine',
   KnowledgeRecipe: 'generated-knowledge.json#/$defs/KnowledgeRecipe',
+  EngineKnowledge: 'generated-knowledge.json#/$defs/EngineKnowledge',
+  EngineTaskWords: 'generated-knowledge.json#/$defs/EngineTaskWords',
+  EngineInputWords: 'generated-knowledge.json#/$defs/EngineInputWords',
+  EngineUse: 'generated-knowledge.json#/$defs/EngineUse',
   PageKnowledge: 'generated-knowledge.json#/$defs/PageKnowledge',
+  EngineCatalog: 'engine-catalog.json',
+  Engine: 'engine-catalog.json#/$defs/Engine',
+  EngineTask: 'engine-catalog.json#/$defs/EngineTask',
+  EngineInput: 'engine-catalog.json#/$defs/EngineInput',
+  EngineInputKind: 'engine-catalog.json#/$defs/EngineInputKind',
+  EngineParameter: 'engine-catalog.json#/$defs/EngineParameter',
+  EngineRange: 'engine-catalog.json#/$defs/EngineRange',
+  EngineOption: 'engine-catalog.json#/$defs/EngineOption',
+  EngineLimit: 'engine-catalog.json#/$defs/EngineLimit',
   OuiConfigFile: 'oui-config.json',
   OutsideEntry: 'oui-config.json#/$defs/OutsideEntry',
   ShellEntry: 'oui-config.json#/$defs/ShellEntry',

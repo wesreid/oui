@@ -55,6 +55,8 @@ export interface GeneratorConfig extends ConfigInjection {
   shell: readonly ShellEntry[];
   /** The most characters the app's map takes (`mapChars`, default `DEFAULT_MAP_CHARS`). */
   mapChars: number;
+  /** The engine catalog (`models`), as written: a module path or a path relative to the root; null for none. */
+  models: string | null;
 }
 
 /** The app's map's size when the config sets none: about 2,000 tokens, always in the assistant's context. */
@@ -132,6 +134,7 @@ export function resolveConfig(root: string, raw: unknown, inject: ConfigInjectio
   path('tsconfig');
   path('routes');
   path('out');
+  path('models');
   strings('designSystem', 'package names');
   strings('mappings', 'paths');
   strings('routeWrappers', 'component names');
@@ -166,6 +169,7 @@ export function resolveConfig(root: string, raw: unknown, inject: ConfigInjectio
     appCatalogs: [...(file.appCatalogs ?? [])],
     shell: (file.shell ?? []).map(s => ({ ...s, module: resolve(root, s.module) })),
     mapChars: file.mapChars ?? DEFAULT_MAP_CHARS,
+    models: file.models ?? null,
   };
 }
 

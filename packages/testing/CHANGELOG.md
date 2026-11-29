@@ -1,5 +1,12 @@
 # @ouispec/testing
 
+## 0.25.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/contract@0.25.0
+
 ## 0.22.0
 
 ### Patch Changes

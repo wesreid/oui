@@ -248,6 +248,21 @@
           "description": "One of a list's rows: the action takes the row as `item`.",
           "type": "boolean"
         },
+        "capability": {
+          "description": "The capability it runs on, as its binding or room catalog declares it (`agent-binding.json`): the knowledge's `engines` say what that capability's engines do.",
+          "type": "string",
+          "minLength": 1
+        },
+        "task": {
+          "description": "Which of the capability's engines' tasks it does, as declared.",
+          "type": "string",
+          "minLength": 1
+        },
+        "parameter": {
+          "description": "The engine setting a field sets, as its binding declares it: its input carries the setting's range, unit, options and default from the catalog.",
+          "type": "string",
+          "minLength": 1
+        },
         "reach": {
           "description": "How a person gets to it, from the page.",
           "type": "array",

@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.closurestudio.ai/oui/v1/engine-catalog.json",
+  "title": "EngineCatalog",
+  "description": "The engines an app's features run on (the models behind its generators, editors and voices), as the app's own build emits them from where they are declared, named in `oui.config.json` under `models`. The generator joins each engine to the controls and room actions that declare its `capability` (and `task`), and emits what each engine can do, its inputs, settings, limits and prompting rules, as the knowledge's `engines`, so the assistant can answer what any feature can do anywhere in the app and find where it is used. Every word here is the app's customer words: an engine's `id` is a stable key the knowledge never shows. An engine whose `availability` is `unavailable` is left out of the knowledge, and so are its controls' notes.",
+  "type": "object",
+  "properties": {
+    "engines": { "type": "array", "items": { "$ref": "#/$defs/Engine" } }
+  },
+  "required": ["engines"],
+  "additionalProperties": false,
+  "$defs": {
+    "Engine": {
+      "description": "One engine, one variant of a feature: what it does, the tasks it does, what it takes, and the settings and limits it has.",
+      "type": "object",
+      "properties": {
+        "id": { "description": "A stable key, unique in the catalog. Never shown: the knowledge names an engine by its feature and variant.", "type": "string", "minLength": 1 },
+        "capability": {
+          "description": "What controls and room actions name to say they run on it (their `capability`). Several engines may share one: a control naming it runs on whichever the person or the app chooses, and the knowledge says each.",
+          "type": "string",
+          "minLength": 1
+        },
+        "feature": { "description": "The feature's name as people see it (\"Studio Imaging\"): engines that share it are one entry of the knowledge, a section each.", "type": "string", "minLength": 1 },
+        "variant": { "description": "This variant's name within the feature (\"Fast\", \"Expressive\"), when the feature has more than one.", "type": "string", "minLength": 1 },
+        "description": { "description": "What it does, in customer words: one paragraph naming every task.", "type": "string", "minLength": 1 },
+        "tasks": { "description": "The tasks it does, each one way of using it. Empty when it does one thing, said by `description`.", "type": "array", "items": { "$ref": "#/$defs/EngineTask" } },
+        "inputs": { "description": "Everything it takes besides its settings: the prompt, pictures, a mask, a recording.", "type": "array", "items": { "$ref": "#/$defs/EngineInput" } },
+        "parameters": { "description": "Its settings, each with its range or options.", "type": "array", "items": { "$ref": "#/$defs/EngineParameter" } },
+        "limits": { "description": "Limits on what it makes or takes, whatever the task: an output area, a length.", "type": "array", "items": { "$ref": "#/$defs/EngineLimit" } },
+        "prompting": { "description": "How to write its prompt, a rule each, as its makers document it.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "availability": {
+          "description": "Whether people can use it: `general` (the default), `limited` (say `availabilityNote`), or `unavailable` (left out of the knowledge).",
+          "enum": ["general", "limited", "unavailable"]
+        },
+        "availabilityNote": { "description": "Who can use it, or when, for a `limited` engine.", "type": "string", "minLength": 1 }
+      },
+      "required": ["id", "capability", "feature", "description", "tasks", "inputs", "parameters"],
+      "additionalProperties": false
+    },
+    "EngineTask": {
+      "description": "One task an engine does: its own words, which inputs it takes and which settings apply.",
+      "type": "object",
+      "properties": {
+        "id": { "description": "What a control or room action names as its `task`; unique among the engine's tasks.", "type": "string", "minLength": 1 },
+        "label": { "description": "What people call it (\"Edit by instruction\").", "type": "string", "minLength": 1 },
+        "description": { "description": "What it does, in a sentence or two.", "type": "string", "minLength": 1 },
+        "inputs": {
+          "description": "Which of the engine's inputs it takes, by id: each `required`, `optional` or `refused`. An input it does not name is optional.",
+          "type": "object",
+          "additionalProperties": { "enum": ["required", "optional", "refused"] }
+        },
+        "parameters": { "description": "Which of the engine's settings apply, by id. Absent: all of them.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "limits": { "description": "Limits of this task only (\"Output area: at most 1,048,576 pixels with two or more references\").", "type": "array", "items": { "$ref": "#/$defs/EngineLimit" } }
+      },
+      "required": ["id", "label", "description"],
+      "additionalProperties": false
+    },
+    "EngineInput": {
+      "description": "One thing an engine takes: what it is, what kind of thing gives it, and how many.",
+      "type": "object",
+      "properties": {
+        "id": { "description": "Unique among the engine's inputs.", "type": "string", "minLength": 1 },
+        "label": { "description": "What people call it (\"Reference pictures\").", "type": "string", "minLength": 1 },
+        "kind": { "$ref": "#/$defs/EngineInputKind" },
+        "maxCount": { "description": "How many it takes at most; absent for one.", "type": "integer", "minimum": 1 },
+        "description": { "description": "What it does to the result, and what makes a good one.", "type": "string", "minLength": 1 }
+      },
+      "required": ["id", "label", "kind", "description"],
+      "additionalProperties": false
+    },
+    "EngineInputKind": {
+      "description": "What gives an input: words, a picture, a mask, a recording, a video or another file.",
+      "enum": ["text", "picture", "mask", "audio", "video", "file"]
+    },
+    "EngineParameter": {
+      "description": "One setting of an engine: its type, its range or options, its default and what it changes.",
+      "type": "object",
+      "properties": {
+        "id": { "description": "Unique among the engine's settings.", "type": "string", "minLength": 1 },
+        "label": { "description": "What people call it (\"Seed\").", "type": "string", "minLength": 1 },
+        "type": { "description": "Its value's type: a choice among `options` is a `string` with options.", "enum": ["integer", "number", "boolean", "string"] },
+        "range": { "$ref": "#/$defs/EngineRange" },
+        "unit": { "description": "The unit of its value (\"seconds\", \"pixels\").", "type": "string", "minLength": 1 },
+        "options": { "description": "The values it takes, when it is a choice.", "type": "array", "items": { "$ref": "#/$defs/EngineOption" }, "minItems": 1 },
+        "default": { "description": "What it is when nothing sets it.", "anyOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }] },
+        "description": { "description": "What it changes in the result.", "type": "string", "minLength": 1 }
+      },
+      "required": ["id", "label", "type", "description"],
+      "additionalProperties": false
+    },
+    "EngineRange": {
+      "description": "The values a number takes: from `min` to `max`, in steps of `step`.",
+      "type": "object",
+      "properties": {
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "EngineOption": {
+      "description": "One value a choice takes.",
+      "type": "object",
+      "properties": {
+        "value": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "boolean" }] },
+        "label": { "description": "What people call it; the value when absent.", "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 }
+      },
+      "required": ["value"],
+      "additionalProperties": false
+    },
+    "EngineLimit": {
+      "description": "One limit: what it bounds, and its least, its most, or both (the generator refuses one with neither).",
+      "type": "object",
+      "properties": {
+        "label": { "description": "What it bounds (\"Output area\").", "type": "string", "minLength": 1 },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "unit": { "description": "Its unit (\"pixels\", \"seconds\").", "type": "string", "minLength": 1 },
+        "when": { "description": "When it applies, if not always (\"with two or more references\").", "type": "string", "minLength": 1 }
+      },
+      "required": ["label"],
+      "additionalProperties": false
+    }
+  }
+}

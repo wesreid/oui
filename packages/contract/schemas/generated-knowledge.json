@@ -18,6 +18,11 @@
       "description": "The app's frame around the pages (`shell` surfaces), each part with the route patterns it frames.",
       "type": "array",
       "items": { "$ref": "#/$defs/PageKnowledge" }
+    },
+    "engines": {
+      "description": "The engines the app's features run on, a feature each, from the app's engine catalog (`models`): present only when the config names one. Not part of any page's knowledge: a page names the features it uses (`PageKnowledge.engines`), its turn carries each one's summary, and the whole of one is read by its name with `oui.guide` or found with `oui.find`.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/EngineKnowledge" }
     }
   },
   "required": ["version", "buildId", "overview", "pages"],
@@ -79,6 +84,74 @@
       "required": ["name", "trigger", "steps"],
       "additionalProperties": false
     },
+    "EngineKnowledge": {
+      "description": "What one feature's engines can do: a paragraph for any page that uses it, everything about each of its variants, and where in the app it is used.",
+      "type": "object",
+      "properties": {
+        "title": { "description": "The feature's name (`Engine.feature`): how a page, `oui.guide` and `oui.find` name it.", "type": "string", "minLength": 1 },
+        "capabilities": { "description": "The capabilities its engines run, as controls and room actions declare them.", "type": "array", "items": { "type": "string" } },
+        "variants": { "description": "Its variants' names, when it has more than one.", "type": "array", "items": { "type": "string" } },
+        "summary": { "description": "One paragraph: what it does and its tasks, carried on every page that uses it.", "$ref": "#/$defs/KnowledgeEntry" },
+        "detail": { "description": "Each variant in full: what it does, each task with the inputs it takes and its limits, each input, each setting with its range, the limits, and how to write its prompt.", "$ref": "#/$defs/KnowledgeEntry" },
+        "tasks": {
+          "description": "Its variants' tasks, once each by capability and id, in their words: what the app-wide search joins to a control that declares one, and finds the feature by.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/EngineTaskWords" }
+        },
+        "inputs": {
+          "description": "What its variants take, once each by label: what the app-wide search says a feature takes, and finds it by.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/EngineInputWords" }
+        },
+        "usedBy": { "description": "Every control and room action that runs on it, on every page it is on.", "type": "array", "items": { "$ref": "#/$defs/EngineUse" } }
+      },
+      "required": ["title", "capabilities", "summary", "detail", "tasks", "inputs", "usedBy"],
+      "additionalProperties": false
+    },
+    "EngineTaskWords": {
+      "description": "One task of a feature's engines, as the search reads it.",
+      "type": "object",
+      "properties": {
+        "capability": { "type": "string" },
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "description": { "type": "string" },
+        "takes": {
+          "description": "What the task takes, when it says: each input's label, \"(required)\" when it must be given, and how many it takes at most. A control that does the task is found with it, and its result says it.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["capability", "id", "label", "description"],
+      "additionalProperties": false
+    },
+    "EngineInputWords": {
+      "description": "One thing a feature's engines take, as the search reads it and a result says it.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "kind": { "$ref": "engine-catalog.json#/$defs/EngineInputKind" },
+        "maxCount": { "type": "integer", "minimum": 1 },
+        "description": { "type": "string" }
+      },
+      "required": ["label", "kind", "description"],
+      "additionalProperties": false
+    },
+    "EngineUse": {
+      "description": "One control or room action that runs on a feature's engine, where a person finds it.",
+      "type": "object",
+      "properties": {
+        "surface": { "description": "The page (or frame) surface it is on.", "type": "string" },
+        "page": { "description": "That page's title.", "type": "string" },
+        "route": { "description": "That page's first route.", "type": "string" },
+        "tool": { "description": "The action's tool name.", "type": "string" },
+        "title": { "description": "The action's title.", "type": "string" },
+        "where": { "description": "Where on the page a person finds it: its room, tab, dialog or menu path, in words; empty when it is on the page itself.", "type": "string" },
+        "task": { "description": "The task it does, by the task's label, when it declares one.", "type": "string" }
+      },
+      "required": ["surface", "page", "route", "tool", "title", "where"],
+      "additionalProperties": false
+    },
     "PageKnowledge": {
       "description": "What the assistant knows of one page, or one part of the app's frame.",
       "type": "object",
@@ -93,7 +166,12 @@
         },
         "recipes": { "type": "array", "items": { "$ref": "#/$defs/KnowledgeRecipe" } },
         "adjacent": { "description": "Page surfaces this page leads to or is reached from.", "type": "array", "items": { "type": "string" } },
-        "gates": { "description": "Its gated routes, each with its gates, as its manifest surface has them. Absent when none of its routes is gated.", "$ref": "oui-manifest.json#/$defs/RouteGates" }
+        "gates": { "description": "Its gated routes, each with its gates, as its manifest surface has them. Absent when none of its routes is gated.", "$ref": "oui-manifest.json#/$defs/RouteGates" },
+        "engines": {
+          "description": "The features whose engines its controls and rooms run on, by title (`EngineKnowledge.title`). Absent when it uses none.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
       },
       "required": ["surface", "routes", "summary", "detail", "relationships", "recipes", "adjacent"],
       "additionalProperties": false

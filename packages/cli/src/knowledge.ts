@@ -37,10 +37,13 @@ import {
   type RoomCatalogData,
   appMapContent,
   type AppMapLine,
+  type EngineKnowledge,
+  type EngineUse,
 } from '@ouispec/bindings';
 
 import { describeStep, type PageMeta } from './assemble.js';
 import { DEFAULT_MAP_CHARS } from './config.js';
+import { engineKnowledge, engineNote, enginesMapLine, enginesOf, type EngineIndex, type EngineRun } from './engines.js';
 import type { ApiOperation, NavEntry } from './inputs.js';
 import type { OutsidePage } from './outside.js';
 import { resolveRecipe, roomToolName } from './recipes.js';
@@ -58,7 +61,9 @@ export function generateKnowledge(
   outside: readonly OutsidePage[] = [],
   /** The most characters the app's map takes (`mapChars`). */
   mapChars = DEFAULT_MAP_CHARS,
-): { overview: KnowledgeEntry; map?: AppMapLine[]; pages: PageKnowledge[]; frames?: PageKnowledge[] } {
+  /** The app's engine catalog, joined (`models`); null when it names none. */
+  engines: EngineIndex | null = null,
+): { overview: KnowledgeEntry; map?: AppMapLine[]; pages: PageKnowledge[]; frames?: PageKnowledge[]; engines?: EngineKnowledge[] } {
   const byId = new Map(surfaces.map(s => [s.id, s]));
   const byRoom = new Map(catalogs.map(c => [`room:${c.room}`, c]));
 
@@ -76,8 +81,31 @@ export function generateKnowledge(
         .flatMap(f => f.rooms),
     );
 
-  const mapLines = appMapLines(pages, frames, surfaces, links, nav, outside, mapChars);
-  const overview: KnowledgeEntry = { title: APP_MAP_TITLE, content: appMapContent(mapLines) };
+  // What each control and room action runs on, and every use of each feature, page by page.
+  const runsOf = (declared: Pick<ManifestAction, 'capability' | 'task'>): EngineRun[] => (engines ? enginesOf(engines, declared) : []);
+  const uses = new Map<string, EngineUse[]>();
+  const usedOn = (
+    part: PageMeta,
+    controls: readonly ManifestAction[],
+    rooms: readonly { surface: ManifestSurface; catalog: RoomCatalogData }[],
+  ): string[] => {
+    const features: string[] = [];
+    const use = (runs: readonly EngineRun[], tool: string, title: string, where: string) => {
+      for (const run of runs) {
+        if (!features.includes(run.feature)) features.push(run.feature);
+        const at = part.routes.includes('*') ? '*' : part.routes[0];
+        uses.set(run.feature, [
+          ...(uses.get(run.feature) ?? []),
+          { surface: part.surface, page: part.title, route: at, tool, title, where, ...(run.task ? { task: run.task } : {}) },
+        ]);
+      }
+    };
+    for (const a of controls) use(runsOf(a), a.name, a.title, a.reach.slice(1).map(describeStep).join(', '));
+    for (const { catalog } of rooms)
+      for (const a of catalog.actions) use(runsOf(a), roomToolName(catalog.room, a.id), a.title, `${catalog.title} › ${a.control}`);
+    return features;
+  };
+
   // Line by line too when a route is gated, so a tab leaves out the pages a session may not see (`allows`).
   const gated = pages.some(p => p.gates);
   const out: PageKnowledge[] = pages.map(page => {
@@ -91,6 +119,7 @@ export function generateKnowledge(
     );
     const adjacent = new Set(leadsTo.get(page.surface) ?? []);
     for (const [from, to] of leadsTo) if (to.has(page.surface)) adjacent.add(from);
+    const features = usedOn(page, controls, rooms);
 
     return {
       surface: page.surface,
@@ -103,12 +132,13 @@ export function generateKnowledge(
       },
       detail: {
         title: `${page.title} (${page.routes.join(', ')})`,
-        content: detail(page, controls, rooms, api),
+        content: detail(page, controls, rooms, api, runsOf),
       },
       relationships: relationships(page, controls, rooms, pages, api),
       recipes: recipes(page, controls, rooms),
       adjacent: [...adjacent].sort(),
       ...(page.gates ? { gates: page.gates } : {}),
+      ...(features.length ? { engines: features } : {}),
     };
   });
   // The frame: what it offers and where, on every page it frames. Its controls
@@ -119,21 +149,28 @@ export function generateKnowledge(
     const own = byId.get(frame.surface);
     const controls = own ? [...own.actions] : [];
     const rooms = roomsOf(frame.rooms);
+    const features = usedOn(frame, controls, rooms);
     return {
       surface: frame.surface,
       routes: frame.routes,
       summary: { title: frame.title, content: `${frame.title}: ${firstSentence(frame.description)}` },
-      detail: { title: frame.title, content: detail(frame, controls, rooms, api) },
+      detail: { title: frame.title, content: detail(frame, controls, rooms, api, runsOf) },
       relationships: null,
       recipes: recipes(frame, [], rooms),
       adjacent: [],
+      ...(features.length ? { engines: features } : {}),
     };
   });
+
+  const engineEntries = engines ? engineKnowledge(engines, uses) : undefined;
+  const mapLines = appMapLines(pages, frames, surfaces, links, nav, outside, mapChars, engineEntries ? enginesMapLine(engineEntries) : null);
+  const overview: KnowledgeEntry = { title: APP_MAP_TITLE, content: appMapContent(mapLines) };
   return {
     overview,
     ...(gated ? { map: mapLines } : {}),
     pages: out,
     ...(frameKnowledge.length ? { frames: frameKnowledge } : {}),
+    ...(engineEntries ? { engines: engineEntries } : {}),
   };
 }
 
@@ -142,6 +179,7 @@ function detail(
   controls: readonly ManifestAction[],
   rooms: readonly { surface: ManifestSurface; catalog: RoomCatalogData }[],
   api: ReadonlyMap<string, ApiOperation>,
+  runsOf: (declared: Pick<ManifestAction, 'capability' | 'task'>) => EngineRun[] = () => [],
 ): string {
   const lines: string[] = [page.description];
   lines.push(
@@ -177,7 +215,9 @@ function detail(
         lines.push(
           (hidden
             ? `- ${a.title} [${a.name}]: ${bindingDescription(a)}${params(a.input)}${effectNote(a, api)}`
-            : `- ${a.title} [${a.name}]${effectNote(a, api)}`) + pictureNote(a, controls),
+            : `- ${a.title} [${a.name}]${effectNote(a, api)}`) +
+            pictureNote(a, controls) +
+            engineNote(runsOf(a)),
         );
       }
     }
@@ -201,11 +241,14 @@ function detail(
     if (actions.length) {
       lines.push('Actions:');
       for (const a of actions) {
-        // The room's actions are tools whenever the room is open; their meaning
-        // and input are in the tool. Knowledge says where a person does each.
-        lines.push(
-          `- ${a.title} [${roomToolName(catalog.room, a.id)}]: ${a.control}${a.destructive ? ' (confirm first)' : ''}`,
-        );
+        // The room's actions are tools whenever the room is open, their meaning
+        // and input in the tool; but a page the assistant is not on, and an
+        // index that lists the tool by name, give neither. Knowledge says where a
+        // person does each, what it takes, briefly, and what it runs on.
+        // Its input as the manifest has it: with the engine settings it sets carried from the catalog.
+        const input = surface.actions.find(m => m.id === `${catalog.room}/action/${a.id}`)?.input ?? a.input;
+        const more = `${inputWords(input)}${engineNote(runsOf(a))}`;
+        lines.push(`- ${a.title} [${roomToolName(catalog.room, a.id)}]: ${a.control}${a.destructive ? ' (confirm first)' : ''}${more ? `.${more}` : ''}`);
       }
     }
     if (catalog.fields.length) {
@@ -297,6 +340,47 @@ function effectNote(a: ManifestAction, api: ReadonlyMap<string, ApiOperation>): 
     }
   }
   return notes.length ? ` (${notes.join('; ')})` : '';
+}
+
+/** The most characters a room action's inputs take on its knowledge line, and one input's words. */
+export const ROOM_INPUT_CHARS = 160;
+const INPUT_WORDS_CHARS = 60;
+
+/**
+ * What a room action takes, briefly, for its knowledge line: each input by
+ * name, "(required)" when it must be given, and the first clause of what it is
+ * (or its choices), within `ROOM_INPUT_CHARS`; "…" when more is in the tool. A
+ * family's `op` (a line per member) is its members' names, which the index
+ * lists already, so it is said as how many.
+ */
+export function inputWords(input: JsonSchema): string {
+  const required = new Set(input.required ?? []);
+  const parts: string[] = [];
+  for (const [name, schema] of Object.entries(input.properties ?? {}) as [string, JsonSchema][]) {
+    const choices = Array.isArray(schema.enum) ? schema.enum.map(String) : null;
+    const memberLines = typeof schema.description === 'string' && schema.description.includes('\n');
+    const what = choices && (memberLines || choices.length > 6)
+      ? `one of ${choices.length}`
+      : choices
+        ? `one of ${choices.join('|')}`
+        : clause(schema.description ?? '');
+    if (!what) continue;
+    parts.push(`${name}${required.has(name) ? ' (required)' : ''}: ${what}`);
+  }
+  if (!parts.length) return '';
+  let text = '';
+  for (const part of parts) {
+    const next = text ? `${text}; ${part}` : part;
+    if (next.length > ROOM_INPUT_CHARS) return ` Takes ${text ? `${text}; …` : `${part.slice(0, ROOM_INPUT_CHARS - 1).trimEnd()}…`}.`;
+    text = next;
+  }
+  return ` Takes ${text}.`;
+}
+
+/** A description's first clause, within `INPUT_WORDS_CHARS`: up to its first full stop, colon or semicolon. */
+function clause(text: string): string {
+  const first = text.trim().split(/(?<=[a-z0-9)])[.;:](?:\s|$)/i)[0].trim();
+  return first.length > INPUT_WORDS_CHARS ? `${first.slice(0, INPUT_WORDS_CHARS - 1).trimEnd()}…` : first;
 }
 
 function params(input: JsonSchema): string {
@@ -579,8 +663,9 @@ export function appMap(
   nav: readonly NavEntry[],
   outside: readonly OutsidePage[],
   budget: number,
+  engines: string | null = null,
 ): KnowledgeEntry {
-  return { title: APP_MAP_TITLE, content: appMapContent(appMapLines(pages, frames, surfaces, links, nav, outside, budget)) };
+  return { title: APP_MAP_TITLE, content: appMapContent(appMapLines(pages, frames, surfaces, links, nav, outside, budget, engines)) };
 }
 
 /**
@@ -597,6 +682,8 @@ export function appMapLines(
   nav: readonly NavEntry[],
   outside: readonly OutsidePage[],
   budget: number,
+  /** The line that names the features the app runs on (`enginesMapLine`), when it has an engine catalog. */
+  engines: string | null = null,
 ): AppMapLine[] {
   const bySurface = new Map(pages.map(p => [p.surface, p]));
   const route = (p: PageMeta) => p.routes[0];
@@ -708,6 +795,7 @@ export function appMapLines(
     out.push(line);
   }
   const tail = [
+    ...(engines ? [engines] : []),
     pages.some(p => p.query)
       ? `Go to any page by its address with [${toolName(NAVIGATE_ACTION_ID)}]; a page whose address takes a query opens already filtered, in one call. An item's page (its route has an :id) opens from the page above it.`
       : `Go to any page by its address with [${toolName(NAVIGATE_ACTION_ID)}]. An item's page (its route has an :id) opens from the page above it.`,

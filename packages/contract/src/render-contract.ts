@@ -40,6 +40,7 @@ export const CONTRACT_FILES: readonly ContractFile[] = [
   { file: 'room-catalog-data.json', heading: 'A room catalog, as data' },
   { file: 'oui-manifest.json', heading: 'The generated manifest' },
   { file: 'generated-knowledge.json', heading: 'The generated knowledge' },
+  { file: 'engine-catalog.json', heading: 'The engines an app’s features run on' },
   { file: 'oui-config.json', root: 'OuiConfigFile', heading: '`oui.config.json`' },
   { file: 'approvals.json', root: null, arrays: 'Array', heading: 'Approvals' },
   { file: 'event-declarations.json', root: 'EventDeclarationDocument', heading: 'Event declarations' },

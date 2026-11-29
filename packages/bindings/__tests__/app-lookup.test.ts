@@ -122,7 +122,25 @@ describe('the search’s words', () => {
     expect(['remove', 'removed', 'removing', 'removes'].map(stem)).toEqual(['remov', 'remov', 'remov', 'remov']);
     expect(stem('layers')).toBe(stem('layer'));
     expect(stem('galleries')).toBe('gallery');
-    expect(searchWords("Remove the basketball from this character's photo")).toEqual(['remov', 'basketball', 'character', 'imag']);
+    expect(searchWords("Remove the basketball from this character's photo")).toEqual(['remov', 'basketball', 'charact', 'imag']);
+  });
+
+  it('fold the one who does a thing and the doing of it with the doing, leaving short words themselves', () => {
+    expect(['generator', 'generators', 'generation', 'generate', 'generated', 'generating'].map(stem)).toEqual(Array(6).fill('generat'));
+    expect(['editor', 'edit', 'edits', 'edited', 'editing'].map(stem)).toEqual(Array(5).fill('edit'));
+    expect(['selection', 'selections', 'select', 'selected'].map(stem)).toEqual(Array(4).fill('select'));
+    expect(['upscaler', 'upscale', 'upscaling'].map(stem)).toEqual(Array(3).fill('upscal'));
+    expect(['creator', 'creation', 'create'].map(stem)).toEqual(Array(3).fill('creat'));
+    // Four letters stay: these are words of their own.
+    expect(['layer', 'user', 'motion', 'action', 'color'].map(stem)).toEqual(['layer', 'user', 'motion', 'action', 'color']);
+  });
+
+  it('say a source, base or original picture as the reference picture it is, and leave a data source alone', () => {
+    expect(searchWords('a reference image')).toEqual(['referenc', 'imag']);
+    for (const phrase of ['a source photo', 'the base picture', 'my original image', 'an input pic']) {
+      expect(searchWords(phrase), phrase).toEqual(['referenc', 'imag']);
+    }
+    expect(searchWords('change the data source')).toEqual(['chang', 'data', 'sourc']);
   });
 
   it('make a photo, a picture, a pic and an image one word, as a person says them interchangeably', () => {

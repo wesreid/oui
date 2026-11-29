@@ -20,6 +20,7 @@ import {
   registerControlKind,
   type AgentCatalogManifestEntry,
   type AnyControlKind,
+  type EngineCatalog,
   type ControlDescriptor,
   type RoomCatalog,
   type RoomCatalogData,
@@ -28,6 +29,7 @@ import {
 import type { Finding } from './analyze.js';
 import { CONFIG_FILE, type GeneratorConfig } from './config.js';
 import { contractFindings } from './contract.js';
+import { engineCatalogProblems } from './engines.js';
 import {
   constInitializer,
   evaluate,
@@ -332,27 +334,9 @@ export function loadApiOperations(config: GeneratorConfig): ApiOperations {
   if (config.apiSpec === null) return { spec: null, readable: true, operations, errors: [] };
 
   const spec = config.apiSpec;
-  // A module path resolves as the app resolves the package; anything else is a file of the app.
-  let file: string | null = null;
-  if (!spec.startsWith('.') && !isAbsolute(spec)) {
-    try {
-      file = createRequire(join(config.root, 'package.json')).resolve(spec);
-    } catch {
-      file = null;
-    }
-  }
-  if (!file) {
-    file = resolve(config.root, spec);
-    const inside = relative(config.root, file);
-    if (inside.startsWith('..') || isAbsolute(inside))
-      return fail('is outside the app: name the document by its module path, as the installed API client ships it');
-  }
-  let doc: unknown;
-  try {
-    doc = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    return fail(`cannot be read: ${(err as Error).message}`);
-  }
+  const read = readAppDocument(config.root, spec, 'as the installed API client ships it');
+  if ('problem' in read) return fail(read.problem);
+  const doc = read.doc;
   const d = doc as { openapi?: unknown; paths?: unknown };
   if (typeof d?.openapi !== 'string' || !d.openapi.startsWith('3.') || !d.paths || typeof d.paths !== 'object')
     return fail('is not an OpenAPI 3 document: it needs "openapi": "3.x" and "paths"');
@@ -375,6 +359,45 @@ export function loadApiOperations(config: GeneratorConfig): ApiOperations {
     }
   }
   return { spec, readable: true, operations, errors };
+}
+
+/**
+ * A JSON document a setting names: by module path, resolved as the app
+ * resolves the package that ships it, or as a file inside the app. Either the
+ * parsed document or why it could not be read, in words that follow the
+ * setting's name.
+ */
+function readAppDocument(root: string, spec: string, shippedAs: string): { doc: unknown; file: string } | { problem: string } {
+  let file: string | null = null;
+  if (!spec.startsWith('.') && !isAbsolute(spec)) {
+    try {
+      file = createRequire(join(root, 'package.json')).resolve(spec);
+    } catch {
+      file = null;
+    }
+  }
+  if (!file) {
+    file = resolve(root, spec);
+    const inside = relative(root, file);
+    if (inside.startsWith('..') || isAbsolute(inside)) return { problem: `is outside the app: name the document by its module path, ${shippedAs}` };
+  }
+  try {
+    return { doc: JSON.parse(readFileSync(file, 'utf8')), file };
+  } catch (err) {
+    return { problem: `cannot be read: ${(err as Error).message}` };
+  }
+}
+
+/** The app's engine catalog (`models`), checked against the contract and against itself; null when the config names none. */
+export function loadModels(config: GeneratorConfig): { catalog: EngineCatalog | null; errors: Finding[] } {
+  if (config.models === null) return { catalog: null, errors: [] };
+  const read = readAppDocument(config.root, config.models, 'as the package that emits it ships it');
+  if ('problem' in read) return { catalog: null, errors: [configFinding(`models "${config.models}" ${read.problem}`)] };
+  const errors = contractFindings('engine-catalog.json', read.doc, CONFIG_FILE, `the engine catalog "${config.models}"`);
+  if (errors.length) return { catalog: null, errors };
+  const catalog = read.doc as EngineCatalog;
+  const problems = engineCatalogProblems(catalog).map(p => configFinding(`the engine catalog "${config.models}": ${p}`));
+  return problems.length ? { catalog: null, errors: problems } : { catalog, errors: [] };
 }
 
 /**

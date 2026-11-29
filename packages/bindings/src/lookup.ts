@@ -1,15 +1,19 @@
 /**
  * The tab's lookup over what its build knows of itself: the
- * answers to `oui.find` (every action of the app, searched by words) and
- * `oui.guide` (any page's knowledge, read without going there).
+ * answers to `oui.find` (every action, page and feature of the app, searched
+ * by words) and `oui.guide` (any page's knowledge, or a feature's engines,
+ * read without going there).
  *
  * It reads the build's own generated manifest and knowledge, which the tab
  * already holds, so it answers for exactly the build the person has open. The
  * search is BM25 over each action's title, its own words, where a person finds
- * it and its page, deterministic: the same words on the same build always give
- * the same results, in the same order. Nothing here names a feature.
+ * it, its page, what its input says it takes and the words of the engine task
+ * it runs; over each page's title and summary; and over each feature's name,
+ * tasks and inputs. It is deterministic: the same words on the same build
+ * always give the same results, in the same order. Nothing here names a
+ * feature of any app.
  */
-import type { GeneratedKnowledge, ManifestAction, ManifestSurface, OuiManifest, PageKnowledge } from '@ouispec/contract';
+import type { EngineKnowledge, GeneratedKnowledge, ManifestAction, ManifestSurface, OuiManifest, PageKnowledge } from '@ouispec/contract';
 
 import {
   actionNeeds,
@@ -25,6 +29,7 @@ import {
   type AppPage,
   type PageLinks,
 } from './app.js';
+import { engineGuideText, namedEngine } from './engines.js';
 import type { JsonSchema } from './json-schema.js';
 import { ROOM_SET_PROPERTIES_ID } from './room.js';
 import { buildGates, openPageForPath, scopeKey, scopeKnowledge, scopeManifest, type GateFilter } from './scope.js';
@@ -68,13 +73,20 @@ const STOP_WORDS = new Set(
   'a an and are as at be but by can do does for from has have how i in into is it its it’s me my of on or our so that the their them then there these this those to up us was we what when where which who will with you your'.split(' '),
 );
 
-/** A word reduced to the part its forms share: "layers", "layer" → "layer"; "removed", "removing", "remove" → "remov". */
+/**
+ * A word reduced to the part its forms share: "layers", "layer" → "layer"; "removed", "removing", "remove" →
+ * "remov"; and the one who does it or the doing of it with the doing: "generator", "generation", "generate" →
+ * "generat"; "editor", "edit" → "edit"; "selection", "select" → "select". An ending comes off only where at least
+ * four letters stay, so "layer", "user", "motion" and "action" stay themselves.
+ */
 export function stem(word: string): string {
   let w = word;
   if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
   else if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
   if (w.length > 5 && w.endsWith('ing')) w = w.slice(0, -3);
   else if (w.length > 4 && w.endsWith('ed')) w = w.slice(0, -2);
+  if (w.length > 6 && w.endsWith('ion')) w = w.slice(0, -3);
+  else if (w.length > 5 && (w.endsWith('or') || w.endsWith('er')) && !w.endsWith('eer')) w = w.slice(0, -2);
   if (w.length > 3 && w.endsWith('e')) w = w.slice(0, -1);
   return w;
 }
@@ -90,26 +102,44 @@ const SAME_THING: ReadonlyMap<string, string> = new Map([
   ['pic', 'imag'],
 ]);
 
+/** The stem a picture is said by, once `SAME_THING` has made its names one. */
+const PICTURE = 'imag';
+/** The stem of the picture a result starts from or is made to follow: a reference. */
+const REFERENCE = 'referenc';
+/**
+ * Words that, said just before a picture, name the picture a result starts from or follows, as a reference does:
+ * "a source image", "the base picture", "my original photo". Alone they keep their own sense ("data source").
+ */
+const REFERENCE_BEFORE_PICTURE: ReadonlySet<string> = new Set(['sourc', 'bas', 'original', 'start', 'input']);
+
 /**
  * Text as the search's words: lower case, split on anything that is not a letter or digit, stop words out, stemmed,
- * and stems that name the same thing made one (`SAME_THING`).
+ * stems that name the same thing made one (`SAME_THING`), and a source, base or original picture said as the
+ * reference picture it is (`REFERENCE_BEFORE_PICTURE`).
  */
 export function searchWords(text: string): string[] {
-  return text
+  const words = text
     .toLowerCase()
     .replace(/[’']s\b/g, '')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(w => w && !STOP_WORDS.has(w))
     .map(stem)
     .map(word => SAME_THING.get(word) ?? word);
+  return words.map((word, i) => (REFERENCE_BEFORE_PICTURE.has(word) && words[i + 1] === PICTURE ? REFERENCE : word));
 }
 
 // ─── What is searched ────────────────────────────────────────────────────────
 
-/** One thing the search can find: an action, a field a room sets, or a command a room runs. */
+/**
+ * One thing the search can find: an action, a field a room sets, or a command a room runs; a page; or a
+ * feature's engines.
+ */
 interface Entry {
+  kind: 'action' | 'page' | 'engine';
+  /** What makes it one thing, however many pages it is on. */
+  key: string;
   title: string;
-  /** The tool that does it. */
+  /** The tool that does it; empty for a page or an engine. */
   tool: string;
   /** For a room's field or command: what to pass the tool. */
   call?: string;
@@ -117,8 +147,15 @@ interface Entry {
   what: string;
   /** Where a person finds it on its page, in words. */
   where: string;
-  action: ManifestAction;
-  surface: ManifestSurface;
+  /** For an action, a field or a command: the action and its surface. */
+  action?: ManifestAction;
+  surface?: ManifestSurface;
+  /** For an engine: the feature. */
+  engine?: EngineKnowledge;
+  /** The features it runs on, with the task it does on each, in words ("Imaging (Remove)"). */
+  runsOn: string[];
+  /** What it takes there, in words, when it runs on one ("Reference pictures, up to 10"). */
+  takes: string[];
   /** The pages it is on; empty when it is on every page (the app's frame). */
   pages: AppPage[];
   rank: number;
@@ -126,8 +163,16 @@ interface Entry {
   length: number;
 }
 
-/** Fields of an entry and how much a word in each counts. */
-const WEIGHTS = { title: 3, where: 1.5, what: 1, page: 1, needs: 0.5 } as const;
+/**
+ * Fields of an entry and how much a word in each counts: an action's `engine` is the words of the task it runs (or
+ * of what its engine takes, when it names no task), its `inputs` what its own input says it takes. A page counts its
+ * title less than an action does, as many actions share a page's words.
+ */
+const WEIGHTS = { title: 3, where: 1.5, what: 1, page: 1, engine: 1, inputs: 0.5, needs: 0.5, pageTitle: 2, pageWhat: 0.5 } as const;
+
+/** Where a page and a feature's engines rank among actions on a tie: after what makes something. */
+const PAGE_RANK = 6;
+const ENGINE_RANK = 3;
 
 /** An action's own words: its description without the tool's lead-in and the sentences that say where it is. */
 function ownWords(action: ManifestAction): string {
@@ -194,8 +239,48 @@ function pagesOfSurface(surface: ManifestSurface, pages: readonly AppPage[]): Ap
   return pages.filter(p => p.routes.some(r => surface.routes.includes(r)));
 }
 
-function entriesOf(manifest: OuiManifest, pages: readonly AppPage[]): Entry[] {
+/** What an input says it takes, in its properties' words: what the search finds an action by besides its own. */
+function inputDescriptions(input: JsonSchema): string {
+  return Object.values(input.properties ?? {})
+    .map(schema => (typeof (schema as JsonSchema).description === 'string' ? (schema as JsonSchema).description! : ''))
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * What an action runs on, from the features its capability names: the words the search finds it by (its task's
+ * label and description, or, when it names no task, what the engines do and take) and how a result says it.
+ */
+function engineJoin(action: ManifestAction, engines: readonly EngineKnowledge[]): { words: string; runsOn: string[]; takes: string[] } {
+  if (!action.capability) return { words: '', runsOn: [], takes: [] };
+  const words: string[] = [];
+  const runsOn: string[] = [];
+  const takes: string[] = [];
+  for (const engine of engines) {
+    if (!engine.capabilities.includes(action.capability)) continue;
+    const task = action.task ? engine.tasks.find(t => t.capability === action.capability && t.id === action.task) : undefined;
+    if (action.task && !task) continue;
+    runsOn.push(`${engine.title}${task ? ` (${task.label})` : ''}`);
+    // A field that sets one of its settings is found by its feature and that setting's words, in its own input.
+    if (action.parameter) {
+      words.push(engine.title);
+      continue;
+    }
+    // What it takes: its task's, when the task says; else everything the feature takes.
+    const taken = task?.takes ?? engine.inputs.map(i => `${i.label}${i.maxCount && i.maxCount > 1 ? `, up to ${i.maxCount}` : ''}`);
+    for (const t of taken) if (!takes.includes(t)) takes.push(t);
+    words.push(
+      engine.title,
+      ...(task ? [task.label, task.description] : engine.tasks.filter(t => t.capability === action.capability).map(t => t.label)),
+      ...taken,
+    );
+  }
+  return { words: words.join(' '), runsOn, takes };
+}
+
+function entriesOf(manifest: OuiManifest, pages: readonly AppPage[], knowledge: GeneratedKnowledge): Entry[] {
   const out: Entry[] = [];
+  const engines = knowledge.engines ?? [];
   for (const surface of manifest.surfaces) {
     if (surface.kind === 'navigation') continue;
     const on = pagesOfSurface(surface, pages);
@@ -206,15 +291,20 @@ function entriesOf(manifest: OuiManifest, pages: readonly AppPage[]): Entry[] {
         .map(describeStep)
         .join(', ');
       const needs = actionNeeds(action, on[0] ?? null, surface.kind === 'room' ? surface : undefined).join(' ');
-      const add = (title: string, what: string, at: string, call?: string) => {
+      const { words: engineWords, runsOn, takes } = engineJoin(action, engines);
+      const add = (title: string, what: string, at: string, call?: string, inputs = '') => {
         const { terms, length } = countTerms([
           [title, WEIGHTS.title],
           [at, WEIGHTS.where],
           [what, WEIGHTS.what],
           [pageWords || surface.title, WEIGHTS.page],
+          [engineWords, WEIGHTS.engine],
+          [inputs, WEIGHTS.inputs],
           [needs, WEIGHTS.needs],
         ]);
         out.push({
+          kind: 'action',
+          key: `action\u0000${action.name}\u0000${call ?? ''}`,
           title,
           tool: action.name,
           ...(call ? { call } : {}),
@@ -222,6 +312,8 @@ function entriesOf(manifest: OuiManifest, pages: readonly AppPage[]): Entry[] {
           where: at,
           action,
           surface,
+          runsOn,
+          takes,
           pages: on,
           rank: actionRank(action),
           terms,
@@ -238,10 +330,53 @@ function entriesOf(manifest: OuiManifest, pages: readonly AppPage[]): Entry[] {
         for (const c of choices) add(c.title, c.what, where, `${c.property}: ${c.id}`);
         continue;
       }
-      add(action.title, ownWords(action), where);
+      add(action.title, ownWords(action), where, undefined, inputDescriptions(action.input));
     }
   }
+  // Each page, by its title and what its summary says it is for: what a person names when they name a place.
+  for (const page of knowledge.pages) {
+    const at = pages.find(p => p.surface === page.surface);
+    if (!at) continue;
+    const what = summaryWords(page);
+    const { terms, length } = countTerms([
+      [page.summary.title, WEIGHTS.pageTitle],
+      [what, WEIGHTS.pageWhat],
+    ]);
+    out.push({ kind: 'page', key: `page\u0000${page.surface}`, title: page.summary.title, tool: '', what, where: '', runsOn: [], takes: [], pages: [at], rank: PAGE_RANK, terms, length });
+  }
+  // Each feature's engines, by its name, its variants, the tasks it does, what it takes, and the pages that use it.
+  for (const engine of engines) {
+    const usedOn = [...new Set(engine.usedBy.map(u => u.surface))].flatMap(surface => pages.filter(p => p.surface === surface));
+    const { terms, length } = countTerms([
+      [engine.title, WEIGHTS.title],
+      [(engine.variants ?? []).join(' '), WEIGHTS.where],
+      [[...engine.tasks.flatMap(t => [t.label, t.description]), ...engine.inputs.flatMap(i => [i.label, i.description])].join(' '), WEIGHTS.what],
+      [usedOn.map(p => p.title).join(' '), WEIGHTS.page],
+    ]);
+    out.push({
+      kind: 'engine',
+      key: `engine\u0000${engine.title}`,
+      title: engine.title,
+      tool: '',
+      what: summaryWords(engine),
+      where: '',
+      engine,
+      runsOn: [],
+      takes: [],
+      pages: usedOn,
+      rank: ENGINE_RANK,
+      terms,
+      length,
+    });
+  }
   return out;
+}
+
+/** A summary's words after the name it starts with ("Images (/images): …" → "…"). */
+function summaryWords(item: { summary: { title: string; content: string } }): string {
+  const { title, content } = item.summary;
+  const colon = content.indexOf(': ');
+  return colon !== -1 && colon <= title.length + 80 ? content.slice(colon + 2) : content;
 }
 
 // ─── BM25 ────────────────────────────────────────────────────────────────────
@@ -266,7 +401,24 @@ function buildIndex(entries: Entry[]): Index {
   return { entries, holding, averageLength: entries.length ? total / entries.length : 0 };
 }
 
-function score(index: Index, entry: Entry, words: readonly string[]): number {
+/** Words as a name is said: lower case, one space between, nothing but letters and digits. */
+function said(text: string): string {
+  return ` ${text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
+}
+
+/**
+ * How much more a page or a feature counts when the query says its whole name, as it is written ("what can Studio
+ * Imaging do"): its stems alone cannot tell "Studio Imaging" from a page called "Image Studio". An action's title
+ * is a verb a query says in any case, so it gets none.
+ */
+const NAMED_WHOLE = 2;
+
+function score(index: Index, entry: Entry, words: readonly string[], query = ''): number {
+  const bm25 = bm25Score(index, entry, words);
+  return entry.kind !== 'action' && bm25 > 0 && query.includes(said(entry.title)) ? bm25 * NAMED_WHOLE : bm25;
+}
+
+function bm25Score(index: Index, entry: Entry, words: readonly string[]): number {
   const n = index.entries.length;
   let sum = 0;
   for (const word of new Set(words)) {
@@ -302,20 +454,35 @@ function cutAt(text: string, max: number): string {
 }
 
 /**
- * The page a name means: a route, an address on one (`pageAt`), a title
- * (whatever its case), or the one title it starts.
+ * The page a name means: a route, an address on one (`pageAt`), a title with
+ * its route as the map and a page's entry write it ("Image Studio /image",
+ * "Image Studio (/image)"), a title (whatever its case), or (`start`) the one
+ * title it starts. A title two pages share is ambiguous, and says which pages.
  */
-function namedPage(pages: readonly PageKnowledge[], pageAt: (path: string) => PageKnowledge | null, name: string): PageKnowledge | null {
+function namedPage(
+  pages: readonly PageKnowledge[],
+  pageAt: (path: string) => PageKnowledge | null,
+  name: string,
+  /** Whether a title it starts is enough: asked only when no page and no feature has the name itself. */
+  start = false,
+): { page: PageKnowledge } | { ambiguous: PageKnowledge[] } | null {
   const clean = name.trim();
   if (!clean) return null;
   const byRoute = pages.find(p => p.routes.includes(clean));
-  if (byRoute) return byRoute;
-  if (clean.startsWith('/')) return pageAt(clean);
+  if (byRoute) return { page: byRoute };
+  if (clean.startsWith('/')) {
+    const at = pageAt(clean);
+    return at ? { page: at } : null;
+  }
   const lower = clean.toLowerCase();
-  const titled = pages.filter(p => p.summary.title.toLowerCase() === lower);
-  if (titled.length === 1) return titled[0];
-  const starting = pages.filter(p => p.summary.title.toLowerCase().startsWith(lower));
-  return starting.length === 1 ? starting[0] : null;
+  const withRoute = /^(.+?)\s+\(?(\/[^\s()]*)\)?$/.exec(clean);
+  if (withRoute) {
+    const route = withRoute[2];
+    const at = pages.find(p => p.routes.includes(route)) ?? pageAt(route);
+    if (at && at.summary.title.toLowerCase() === withRoute[1].toLowerCase()) return { page: at };
+  }
+  const one = (matches: PageKnowledge[]) => (matches.length === 1 ? { page: matches[0] } : matches.length > 1 ? { ambiguous: matches } : null);
+  return one(pages.filter(p => (start ? p.summary.title.toLowerCase().startsWith(lower) : p.summary.title.toLowerCase() === lower)));
 }
 
 /**
@@ -341,7 +508,7 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
       const scoped = scopeKnowledge(knowledge, allows);
       const surfaces = scopeManifest(manifest, allows);
       const pages: AppPage[] = scoped.pages.map(p => ({ surface: p.surface, routes: p.routes, title: p.summary.title }));
-      built = { key, knowledge: scoped, index: buildIndex(entriesOf(surfaces, pages)), pages, links: pageLinks(pages, surfaces.surfaces) };
+      built = { key, knowledge: scoped, index: buildIndex(entriesOf(surfaces, pages, scoped)), pages, links: pageLinks(pages, surfaces.surfaces) };
     }
     return built;
   };
@@ -368,22 +535,17 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
       const current = onPage ? (pages.find(p => p.surface === onPage.surface) ?? null) : null;
 
       const scored = index.entries
-        .map(entry => ({ entry, score: score(index, entry, words) }))
+        .map(entry => ({ entry, score: score(index, entry, words, said(query)) }))
         .filter(s => s.score > 0)
         .sort(
-          (a, b) =>
-            b.score - a.score ||
-            a.entry.rank - b.entry.rank ||
-            a.entry.tool.localeCompare(b.entry.tool) ||
-            (a.entry.call ?? '').localeCompare(b.entry.call ?? ''),
+          (a, b) => b.score - a.score || a.entry.rank - b.entry.rank || a.entry.key.localeCompare(b.entry.key),
         );
       // One result per thing found: a shared action is on many pages, and the nearest one is given.
       const seen = new Set<string>();
       const results: Record<string, unknown>[] = [];
       for (const { entry } of scored) {
-        const key = `${entry.tool}\u0000${entry.call ?? ''}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
+        if (seen.has(entry.key)) continue;
+        seen.add(entry.key);
         if (results.length < limit) results.push(resultOf(entry, current, pages, links));
       }
       return {
@@ -402,29 +564,45 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
 
     guide(params) {
       const name = typeof params.page === 'string' ? params.page : '';
-      if (!name.trim()) return refuse('guide takes page: a route ("/image/:imageId"), an address on one, or a page’s title.');
+      if (!name.trim()) return refuse('guide takes page: a route ("/image/:imageId"), an address on one, a page’s title, or a feature’s name.');
       const { knowledge: scoped } = ready();
-      const page = namedPage(scoped.pages, path => pageAt(scoped, path), name);
-      if (!page) {
-        const titles = scoped.pages.map(p => p.summary.title).slice(0, 40);
+      // A page by its route, address or title; then a feature by its name; then the one page or feature the name starts.
+      const exactEngine = (scoped.engines ?? []).find(e => e.title.toLowerCase() === name.trim().toLowerCase());
+      const named =
+        namedPage(scoped.pages, path => pageAt(scoped, path), name) ?? (exactEngine ? null : namedPage(scoped.pages, path => pageAt(scoped, path), name, true));
+      // A name two pages share: which, by route, as the app's map writes them.
+      if (named && 'ambiguous' in named) {
+        const pages = named.ambiguous;
         return {
           success: false,
-          error: { code: 'NOT_FOUND', message: `No page is named "${name}". Pages: ${titles.map(t => `"${t}"`).join(', ')}${scoped.pages.length > 40 ? ', …' : ''}.` },
+          error: {
+            code: 'AMBIGUOUS',
+            message:
+              `${pages.length} pages are called "${pages[0].summary.title}": ${pages.map(p => `"${p.summary.title} ${p.routes[0]}"`).join(', ')}. ` +
+              'Name one by its route, or as the map writes it.',
+          },
         };
       }
-      const text = guideText(page);
-      const from = typeof params.from === 'number' && params.from > 0 ? Math.min(Math.floor(params.from), text.length) : 0;
-      const shown = cutAt(text.slice(from), GUIDE_PAGE_CHARS);
-      const next = from + shown.length;
+      const from = typeof params.from === 'number' && params.from > 0 ? Math.floor(params.from) : 0;
+      const part = (text: string) => {
+        const start = Math.min(from, text.length);
+        const shown = cutAt(text.slice(start), GUIDE_PAGE_CHARS);
+        const next = start + shown.length;
+        return { from: start, total: text.length, text: shown, ...(next < text.length ? { next } : {}) };
+      };
+      if (named) return { success: true, data: { page: named.page.summary.title, routes: named.page.routes, ...part(guideText(named.page)) } };
+      // A feature's engines, read whole by its name as a page is.
+      const engine = namedEngine(scoped.engines ?? [], name);
+      if (engine) return { success: true, data: { engine: engine.title, ...part(engineGuideText(engine)) } };
+      const titles = scoped.pages.map(p => p.summary.title).slice(0, 40);
+      const engines = (scoped.engines ?? []).map(e => e.title);
       return {
-        success: true,
-        data: {
-          page: page.summary.title,
-          routes: page.routes,
-          from,
-          total: text.length,
-          text: shown,
-          ...(next < text.length ? { next } : {}),
+        success: false,
+        error: {
+          code: 'NOT_FOUND',
+          message:
+            `No page is named "${name}". Pages: ${titles.map(t => `"${t}"`).join(', ')}${scoped.pages.length > 40 ? ', …' : ''}.` +
+            (engines.length ? ` Features the app runs on: ${engines.map(t => `"${t}"`).join(', ')}.` : ''),
         },
       };
     },
@@ -441,18 +619,58 @@ function fileSlotBeside(action: ManifestAction, surface: ManifestSurface): Manif
   return surface.actions.find(other => other !== action && sameDialog(other) && takesAttachment(other.input)) ?? null;
 }
 
-/** One result as the assistant reads it: what it is, where, the way there, and what it needs first. */
-function resultOf(entry: Entry, current: AppPage | null, pages: readonly AppPage[], links: PageLinks): Record<string, unknown> {
-  const { action, surface } = entry;
-  // The page it is on nearest the person: the page they are on, then the shortest way.
-  const candidates = entry.pages.map(page => ({ page, way: wayTo(current, page, pages, links) }));
+/** Text within `max` characters, cut at a word with "…". */
+function clip(text: string, max = 240): string {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+/** The page of several nearest the person: the page they are on, then the shortest way; and the way there. */
+function nearest(
+  on: readonly AppPage[],
+  current: AppPage | null,
+  pages: readonly AppPage[],
+  links: PageLinks,
+): { page: AppPage; way: ReturnType<typeof wayTo> } | null {
+  const candidates = on.map(page => ({ page, way: wayTo(current, page, pages, links) }));
   candidates.sort(
     (a, b) =>
       (a.way === null ? 1 : 0) - (b.way === null ? 1 : 0) ||
       (a.way?.length ?? 0) - (b.way?.length ?? 0) ||
       a.page.title.localeCompare(b.page.title),
   );
-  const chosen = candidates[0];
+  return candidates[0] ?? null;
+}
+
+/** The way to a page in words: the steps, or that it opens only by its address. */
+function wayText(chosen: { page: AppPage; way: ReturnType<typeof wayTo> }): string[] {
+  return chosen.way
+    ? wayWords(chosen.way)
+    : [`Nothing in the app leads to ${chosen.page.title}: it opens by its address (${chosen.page.routes[0]}) with an id.`];
+}
+
+/** One result as the assistant reads it: what it is, where, the way there, and what it needs first. */
+function resultOf(entry: Entry, current: AppPage | null, pages: readonly AppPage[], links: PageLinks): Record<string, unknown> {
+  if (entry.kind === 'engine') return engineResult(entry, entry.engine!, current, pages, links);
+  if (entry.kind === 'page') {
+    const page = entry.pages[0];
+    const chosen = nearest([page], current, pages, links)!;
+    const here = current?.surface === page.surface;
+    const way = here ? [] : wayText(chosen);
+    return {
+      kind: 'page',
+      capability: entry.title,
+      what: clip(entry.what),
+      page: page.title,
+      route: page.routes[0],
+      ...(page.routes.some(routeTakesId) ? { opensAnItem: true } : {}),
+      ...(here ? { onThisPage: true } : {}),
+      ...(way.length ? { way } : {}),
+      guide: { page: `${page.title} ${page.routes[0]}` },
+    };
+  }
+  const action = entry.action!;
+  const surface = entry.surface!;
+  const chosen = nearest(entry.pages, current, pages, links);
   const everywhere = entry.pages.length === 0;
   const page = chosen?.page ?? null;
   const where = [
@@ -462,13 +680,7 @@ function resultOf(entry: Entry, current: AppPage | null, pages: readonly AppPage
   ]
     .filter(Boolean)
     .join(' › ');
-  const way = everywhere
-    ? []
-    : chosen?.way
-      ? wayWords(chosen.way)
-      : page
-        ? [`Nothing in the app leads to ${page.title}: it opens by its address (${page.routes[0]}) with an id.`]
-        : [];
+  const way = everywhere ? [] : chosen ? (chosen.way ? wayWords(chosen.way) : wayText(chosen)) : [];
   const needs = actionNeeds(action, page, surface.kind === 'room' ? surface : undefined).filter(
     // An open item the way already opens is not something more to do.
     n => !(chosen?.way?.length && n.startsWith('an open item')),
@@ -479,12 +691,14 @@ function resultOf(entry: Entry, current: AppPage | null, pages: readonly AppPage
     capability: entry.title,
     tool: entry.tool,
     ...(entry.call ? { call: `${entry.tool} with ${entry.call}` } : {}),
-    what: entry.what.length > 240 ? `${entry.what.slice(0, 239).trimEnd()}…` : entry.what,
+    what: clip(entry.what),
     where,
     ...(page ? { page: page.title, route: page.routes[0], ...(page.routes.some(routeTakesId) ? { opensAnItem: true } : {}) } : {}),
     ...(current && page && current.surface === page.surface ? { onThisPage: true } : {}),
     ...(way.length ? { way } : {}),
     ...(needs.length ? { needs } : {}),
+    ...(entry.runsOn.length ? { runsOn: entry.runsOn } : {}),
+    ...(entry.takes.length ? { takes: entry.takes } : {}),
     ...(takesPicture(action)
       ? {
           takesPicture: [
@@ -495,5 +709,49 @@ function resultOf(entry: Entry, current: AppPage | null, pages: readonly AppPage
           ].join('; '),
         }
       : {}),
+  };
+}
+
+/** The most uses of a feature one result names: the rest are in its guide. */
+const ENGINE_RESULT_USES = 4;
+
+/**
+ * A feature's engines as a result: what it does, its tasks, what it takes (how many), the controls that use it
+ * nearest the person first with the way to the nearest, and how to read it whole.
+ */
+function engineResult(entry: Entry, engine: EngineKnowledge, current: AppPage | null, pages: readonly AppPage[], links: PageLinks): Record<string, unknown> {
+  const byPage = new Map(pages.map(p => [p.surface, p]));
+  // Nearest first: on every page (the frame) or the page the person is on, then the shortest way.
+  const uses = engine.usedBy
+    .map(use => ({ use, page: byPage.get(use.surface) ?? null }))
+    .map(u => ({ ...u, here: u.use.route === '*' || (!!u.page && u.page.surface === current?.surface), way: u.page ? wayTo(current, u.page, pages, links) : null }))
+    .sort(
+      (a, b) =>
+        (a.here ? 0 : 1) - (b.here ? 0 : 1) ||
+        (a.way === null ? 1 : 0) - (b.way === null ? 1 : 0) ||
+        (a.way?.length ?? 0) - (b.way?.length ?? 0),
+    );
+  const seen = new Set<string>();
+  const usedBy: string[] = [];
+  for (const { use } of uses) {
+    if (seen.has(use.tool) || usedBy.length >= ENGINE_RESULT_USES) continue;
+    seen.add(use.tool);
+    usedBy.push(`${use.title} [${use.tool}]${use.task ? ` (${use.task})` : ''}: ${use.route === '*' ? 'every page' : `${use.page} (${use.route})`}${use.where ? `, ${use.where}` : ''}`);
+  }
+  const first = uses[0];
+  const way = first && !first.here && first.page ? wayText({ page: first.page, way: first.way }) : [];
+  return {
+    kind: 'engine',
+    capability: entry.title,
+    what: clip(entry.what, 400),
+    ...(engine.variants ? { variants: engine.variants } : {}),
+    ...(engine.tasks.length ? { does: [...new Set(engine.tasks.map(t => t.label))] } : {}),
+    ...(engine.inputs.length
+      ? { takes: engine.inputs.map(i => `${i.label} (${i.kind}${i.maxCount && i.maxCount > 1 ? `, up to ${i.maxCount}` : ''})`) }
+      : {}),
+    ...(usedBy.length ? { usedBy } : { usedBy: ['nothing in the app runs on it yet'] }),
+    ...(engine.usedBy.length > usedBy.length ? { moreUses: new Set(engine.usedBy.map(u => u.tool)).size - usedBy.length } : {}),
+    ...(way.length ? { way } : {}),
+    guide: { page: engine.title },
   };
 }

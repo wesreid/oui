@@ -132,6 +132,11 @@
       "description": "The unit a number is in: `px`, `%`, `°`.",
       "type": "string"
     },
+    "x-engine-parameter": {
+      "description": "On a room action's input property: the setting of the action's engine it sets, by the setting's id in the app's engine catalog (`engine-catalog.json`). The generator gives the property that setting's range, unit, options, default and words where the room's own schema leaves them out, and refuses an id none of the capability's engines has.",
+      "type": "string",
+      "minLength": 1
+    },
     "x-space": {
       "description": "The frame a length, a point or a fraction is measured in, in the room's own words: `artboard` (from its top left), `canvas`, `layer` (the layer's own content), `artboard-fraction` (0–1 of the artboard's width and height). A room names its spaces in its description or a recipe.",
       "type": "string"

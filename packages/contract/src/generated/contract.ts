@@ -56,6 +56,13 @@ export interface JsonSchema {
   /** The unit a number is in: `px`, `%`, `°`. */
   'x-unit'?: string;
   /**
+   * On a room action's input property: the setting of the action's engine it sets, by the
+   * setting's id in the app's engine catalog (`engine-catalog.json`). The generator gives the
+   * property that setting's range, unit, options, default and words where the room's own schema
+   * leaves them out, and refuses an id none of the capability's engines has.
+   */
+  'x-engine-parameter'?: string;
+  /**
    * The frame a length, a point or a fraction is measured in, in the room's own words:
    * `artboard` (from its top left), `canvas`, `layer` (the layer's own content),
    * `artboard-fraction` (0–1 of the artboard's width and height). A room names its spaces in
@@ -276,6 +283,26 @@ export interface AgentBinding {
    * work; the assistant asks before using it.
    */
   confirm?: boolean;
+  /**
+   * The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`)
+   * names it: its knowledge says which engine does the work, and each engine's knowledge says
+   * where it is used. A build with a catalog refuses one it does not name.
+   */
+  capability?: string;
+  /**
+   * Which of that capability's engines' tasks it does, by the task's id; absent when it does
+   * whatever the person chooses. Needs `capability`, and a build with a catalog refuses a task
+   * none of the capability's engines does.
+   */
+  task?: string;
+  /**
+   * For a field that sets one of the engine's settings: the setting's id. With a catalog, the
+   * field's input schema gets that setting's range (narrowed to the control's own), unit,
+   * options, default and words where the control's props leave them out, and the build refuses
+   * a setting none of the capability's engines has, or one whose type is not the field's. Needs
+   * `capability`.
+   */
+  parameter?: string;
   /** Set when the control is one of a list's rows: which row. */
   item?: AgentItem;
 }
@@ -857,6 +884,15 @@ export interface RoomActionData extends RoomEntryInfo {
    * It removes or replaces something the person made; running it needs the person's approval.
    */
   destructive?: boolean;
+  /**
+   * The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`)
+   * names it, as a control's binding names it (`agent-binding.json`).
+   */
+  capability?: string;
+  /**
+   * Which of that capability's engines' tasks it does, by the task's id. Needs `capability`.
+   */
+  task?: string;
 }
 
 /** Which inspector section a field is in, as the inspector titles it. */
@@ -1127,6 +1163,18 @@ export interface ManifestAction {
   confirm?: boolean;
   /** One of a list's rows: the action takes the row as `item`. */
   itemized?: boolean;
+  /**
+   * The capability it runs on, as its binding or room catalog declares it
+   * (`agent-binding.json`): the knowledge's `engines` say what that capability's engines do.
+   */
+  capability?: string;
+  /** Which of the capability's engines' tasks it does, as declared. */
+  task?: string;
+  /**
+   * The engine setting a field sets, as its binding declares it: its input carries the
+   * setting's range, unit, options and default from the catalog.
+   */
+  parameter?: string;
   /** How a person gets to it, from the page. */
   reach: readonly ReachStep[];
   /** The source file that declares it, relative to the app. */
@@ -1222,6 +1270,14 @@ export interface GeneratedKnowledge {
    * frames.
    */
   frames?: readonly PageKnowledge[];
+  /**
+   * The engines the app's features run on, a feature each, from the app's engine catalog
+   * (`models`): present only when the config names one. Not part of any page's knowledge: a
+   * page names the features it uses (`PageKnowledge.engines`), its turn carries each one's
+   * summary, and the whole of one is read by its name with `oui.guide` or found with
+   * `oui.find`.
+   */
+  engines?: readonly EngineKnowledge[];
 }
 
 /** One block of knowledge, as the assistant's prompt shows it. */
@@ -1265,6 +1321,81 @@ export interface KnowledgeRecipe {
   steps: readonly string[];
 }
 
+/**
+ * What one feature's engines can do: a paragraph for any page that uses it, everything about
+ * each of its variants, and where in the app it is used.
+ */
+export interface EngineKnowledge {
+  /** The feature's name (`Engine.feature`): how a page, `oui.guide` and `oui.find` name it. */
+  title: string;
+  /** The capabilities its engines run, as controls and room actions declare them. */
+  capabilities: readonly string[];
+  /** Its variants' names, when it has more than one. */
+  variants?: readonly string[];
+  /** One paragraph: what it does and its tasks, carried on every page that uses it. */
+  summary: KnowledgeEntry;
+  /**
+   * Each variant in full: what it does, each task with the inputs it takes and its limits, each
+   * input, each setting with its range, the limits, and how to write its prompt.
+   */
+  detail: KnowledgeEntry;
+  /**
+   * Its variants' tasks, once each by capability and id, in their words: what the app-wide
+   * search joins to a control that declares one, and finds the feature by.
+   */
+  tasks: readonly EngineTaskWords[];
+  /**
+   * What its variants take, once each by label: what the app-wide search says a feature takes,
+   * and finds it by.
+   */
+  inputs: readonly EngineInputWords[];
+  /** Every control and room action that runs on it, on every page it is on. */
+  usedBy: readonly EngineUse[];
+}
+
+/** One task of a feature's engines, as the search reads it. */
+export interface EngineTaskWords {
+  capability: string;
+  id: string;
+  label: string;
+  description: string;
+  /**
+   * What the task takes, when it says: each input's label, "(required)" when it must be given,
+   * and how many it takes at most. A control that does the task is found with it, and its
+   * result says it.
+   */
+  takes?: readonly string[];
+}
+
+/** One thing a feature's engines take, as the search reads it and a result says it. */
+export interface EngineInputWords {
+  label: string;
+  kind: EngineInputKind;
+  maxCount?: number;
+  description: string;
+}
+
+/** One control or room action that runs on a feature's engine, where a person finds it. */
+export interface EngineUse {
+  /** The page (or frame) surface it is on. */
+  surface: string;
+  /** That page's title. */
+  page: string;
+  /** That page's first route. */
+  route: string;
+  /** The action's tool name. */
+  tool: string;
+  /** The action's title. */
+  title: string;
+  /**
+   * Where on the page a person finds it: its room, tab, dialog or menu path, in words; empty
+   * when it is on the page itself.
+   */
+  where: string;
+  /** The task it does, by the task's label, when it declares one. */
+  task?: string;
+}
+
 /** What the assistant knows of one page, or one part of the app's frame. */
 export interface PageKnowledge {
   /** The page surface this describes. */
@@ -1287,6 +1418,168 @@ export interface PageKnowledge {
    * of its routes is gated.
    */
   gates?: RouteGates;
+  /**
+   * The features whose engines its controls and rooms run on, by title
+   * (`EngineKnowledge.title`). Absent when it uses none.
+   */
+  engines?: readonly string[];
+}
+
+// ─── The engines an app’s features run on ──────────────────────────────────────
+// https://schemas.closurestudio.ai/oui/v1/engine-catalog.json
+
+/**
+ * The engines an app's features run on (the models behind its generators, editors and voices),
+ * as the app's own build emits them from where they are declared, named in `oui.config.json`
+ * under `models`. The generator joins each engine to the controls and room actions that declare
+ * its `capability` (and `task`), and emits what each engine can do, its inputs, settings,
+ * limits and prompting rules, as the knowledge's `engines`, so the assistant can answer what
+ * any feature can do anywhere in the app and find where it is used. Every word here is the
+ * app's customer words: an engine's `id` is a stable key the knowledge never shows. An engine
+ * whose `availability` is `unavailable` is left out of the knowledge, and so are its controls'
+ * notes.
+ */
+export interface EngineCatalog {
+  engines: readonly Engine[];
+}
+
+/**
+ * One engine, one variant of a feature: what it does, the tasks it does, what it takes, and the
+ * settings and limits it has.
+ */
+export interface Engine {
+  /**
+   * A stable key, unique in the catalog. Never shown: the knowledge names an engine by its
+   * feature and variant.
+   */
+  id: string;
+  /**
+   * What controls and room actions name to say they run on it (their `capability`). Several
+   * engines may share one: a control naming it runs on whichever the person or the app chooses,
+   * and the knowledge says each.
+   */
+  capability: string;
+  /**
+   * The feature's name as people see it ("Studio Imaging"): engines that share it are one entry
+   * of the knowledge, a section each.
+   */
+  feature: string;
+  /**
+   * This variant's name within the feature ("Fast", "Expressive"), when the feature has more
+   * than one.
+   */
+  variant?: string;
+  /** What it does, in customer words: one paragraph naming every task. */
+  description: string;
+  /**
+   * The tasks it does, each one way of using it. Empty when it does one thing, said by
+   * `description`.
+   */
+  tasks: readonly EngineTask[];
+  /** Everything it takes besides its settings: the prompt, pictures, a mask, a recording. */
+  inputs: readonly EngineInput[];
+  /** Its settings, each with its range or options. */
+  parameters: readonly EngineParameter[];
+  /** Limits on what it makes or takes, whatever the task: an output area, a length. */
+  limits?: readonly EngineLimit[];
+  /** How to write its prompt, a rule each, as its makers document it. */
+  prompting?: readonly string[];
+  /**
+   * Whether people can use it: `general` (the default), `limited` (say `availabilityNote`), or
+   * `unavailable` (left out of the knowledge).
+   */
+  availability?: 'general' | 'limited' | 'unavailable';
+  /** Who can use it, or when, for a `limited` engine. */
+  availabilityNote?: string;
+}
+
+/** One task an engine does: its own words, which inputs it takes and which settings apply. */
+export interface EngineTask {
+  /** What a control or room action names as its `task`; unique among the engine's tasks. */
+  id: string;
+  /** What people call it ("Edit by instruction"). */
+  label: string;
+  /** What it does, in a sentence or two. */
+  description: string;
+  /**
+   * Which of the engine's inputs it takes, by id: each `required`, `optional` or `refused`. An
+   * input it does not name is optional.
+   */
+  inputs?: Readonly<Record<string, 'required' | 'optional' | 'refused'>>;
+  /** Which of the engine's settings apply, by id. Absent: all of them. */
+  parameters?: readonly string[];
+  /**
+   * Limits of this task only ("Output area: at most 1,048,576 pixels with two or more
+   * references").
+   */
+  limits?: readonly EngineLimit[];
+}
+
+/** One thing an engine takes: what it is, what kind of thing gives it, and how many. */
+export interface EngineInput {
+  /** Unique among the engine's inputs. */
+  id: string;
+  /** What people call it ("Reference pictures"). */
+  label: string;
+  kind: EngineInputKind;
+  /** How many it takes at most; absent for one. */
+  maxCount?: number;
+  /** What it does to the result, and what makes a good one. */
+  description: string;
+}
+
+/** What gives an input: words, a picture, a mask, a recording, a video or another file. */
+export type EngineInputKind = 'text' | 'picture' | 'mask' | 'audio' | 'video' | 'file';
+
+/**
+ * One setting of an engine: its type, its range or options, its default and what it changes.
+ */
+export interface EngineParameter {
+  /** Unique among the engine's settings. */
+  id: string;
+  /** What people call it ("Seed"). */
+  label: string;
+  /** Its value's type: a choice among `options` is a `string` with options. */
+  type: 'integer' | 'number' | 'boolean' | 'string';
+  range?: EngineRange;
+  /** The unit of its value ("seconds", "pixels"). */
+  unit?: string;
+  /** The values it takes, when it is a choice. */
+  options?: readonly EngineOption[];
+  /** What it is when nothing sets it. */
+  default?: number | string | boolean;
+  /** What it changes in the result. */
+  description: string;
+}
+
+/** The values a number takes: from `min` to `max`, in steps of `step`. */
+export interface EngineRange {
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+/** One value a choice takes. */
+export interface EngineOption {
+  value: string | number | boolean;
+  /** What people call it; the value when absent. */
+  label?: string;
+  description?: string;
+}
+
+/**
+ * One limit: what it bounds, and its least, its most, or both (the generator refuses one with
+ * neither).
+ */
+export interface EngineLimit {
+  /** What it bounds ("Output area"). */
+  label: string;
+  min?: number;
+  max?: number;
+  /** Its unit ("pixels", "seconds"). */
+  unit?: string;
+  /** When it applies, if not always ("with two or more references"). */
+  when?: string;
 }
 
 // ─── `oui.config.json` ─────────────────────────────────────────────────────────
@@ -1385,6 +1678,15 @@ export interface OuiConfigFile {
    * its line; what is left is shared among the pages by how much they offer. Default 8000.
    */
   mapChars?: number;
+  /**
+   * The app's engine catalog (`engine-catalog.json`): the engines its features run on, by
+   * module path or a path inside the app, as `apiSpec` is named. The generator joins each
+   * engine to the controls and room actions that declare its `capability`, refuses a
+   * `capability` or `task` the catalog does not name, and emits the knowledge's `engines`: what
+   * each feature can do, its inputs, settings, limits and prompting rules, and where it is
+   * used. Absent: the app names no engines, and a declared `capability` is carried as it is.
+   */
+  models?: string;
   /**
    * Room catalogs the app itself declares (tier 3, a page's own editor), each loaded through
    * the app's own Vite config so its modules resolve as the app build resolves them: the app

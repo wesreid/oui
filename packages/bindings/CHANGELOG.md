@@ -1,5 +1,17 @@
 # @ouispec/bindings
 
+## 0.25.0
+
+### Minor Changes
+
+- The engines an app's features run on become knowledge. `oui.config.json` takes `models`, the app's engine catalog (`engine-catalog.json`: per engine its feature and variant names, description, tasks with the inputs each takes and its limits, inputs with kind and count, settings with range, unit, options and default, limits, prompting rules and availability). A binding or room action declares what it runs on with `capability` and `task`, carried into the manifest; a field that sets an engine setting declares `parameter` (a room input property, `x-engine-parameter`), and its input schema gets the setting's range, unit, options, default and words from the catalog. With a catalog the build refuses a declaration the catalog does not name. The knowledge gains `engines` (a feature each: summary, detail, task and input words, and every use with its page), each page names the features it uses and its controls' and room actions' lines say `Runs on <feature> (<task>)`, `resolveKnowledge` carries a used feature's summary with its page, and the map names every feature. A room action's knowledge line says briefly what it takes. The lookup ranks pages and features beside actions, finds a control by its engine's words (with `runsOn` and `takes` in its result), folds generator/generation/generate, editor/edit and selection/select, says a source, base or original picture as a reference picture, and `oui.guide` reads a feature by its name, a page by its title with its route, and answers `AMBIGUOUS` for a title two pages share. A build with no catalog, and no room action input descriptions, generates exactly what it did before.
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/contract@0.25.0
+  - @ouispec/agent-events@0.49.4
+
 ## 0.24.0
 
 ### Minor Changes

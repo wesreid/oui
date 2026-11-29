@@ -26,6 +26,7 @@ import type {
   RouteGates,
 } from '@ouispec/contract';
 
+import { pageEngines, scopeEngines } from './engines.js';
 import { NAVIGATION_SURFACE_ID, pageForPath, pageRouteForPath, routeMatcher, type ResolvedKnowledge } from './manifest.js';
 import { scopedNavigationSurface } from './navigation.js';
 
@@ -277,7 +278,11 @@ export function scopeKnowledge(knowledge: GeneratedKnowledge, allows?: GateFilte
   const frames = knowledge.frames
     ?.map(frame => ({ ...scopePage(frame, scope, open), routes: frame.routes.filter(route => !scope.shut.has(route)) }))
     .filter(frame => frame.routes.length > 0);
-  const { map, frames: _frames, ...rest } = knowledge;
+  // A feature's uses on a page the session may not see are not said; the frame's are wherever a kept part of it is.
+  const engines = knowledge.engines
+    ? scopeEngines(knowledge.engines, new Set([...open, ...(frames ?? []).map(f => f.surface)]))
+    : undefined;
+  const { map, frames: _frames, engines: _engines, ...rest } = knowledge;
   const overview = map
     ? {
         ...knowledge.overview,
@@ -302,7 +307,7 @@ export function scopeKnowledge(knowledge: GeneratedKnowledge, allows?: GateFilte
         ),
       }
     : { ...knowledge.overview, content: scopeText(knowledge.overview.content, scope) };
-  return { ...rest, overview, pages, ...(frames ? { frames } : {}) };
+  return { ...rest, overview, pages, ...(frames ? { frames } : {}), ...(engines ? { engines } : {}) };
 }
 
 /** Whether an action only goes to a page the session may not see: a control that leads nowhere for it. */
@@ -382,8 +387,9 @@ export interface ResolveKnowledgeOptions {
 /**
  * The knowledge for the page the user is on: the app's map (also apart, as
  * `map`), then the frame, the page in full with its relationships and
- * recipes, and one paragraph for each adjacent page. With `allows`, as the
- * session sees the build.
+ * recipes, one paragraph for each adjacent page, and one for each feature the
+ * page or its frame runs on (`engines`: its summary; the whole of it is read
+ * with `oui.guide`). With `allows`, as the session sees the build.
  */
 export function resolveKnowledge(knowledge: GeneratedKnowledge, path: string, options: ResolveKnowledgeOptions = {}): ResolvedKnowledge {
   const scoped = scopeKnowledge(knowledge, options.allows);
@@ -392,10 +398,13 @@ export function resolveKnowledge(knowledge: GeneratedKnowledge, path: string, op
   // The frame is on the page too: what it offers comes first, as it is always
   // there, and so do the recipes of the rooms it holds open.
   const clean = path.split(/[?#]/)[0] || '/';
+  // What each feature the page or its frame runs on does, once each, after the page's own knowledge.
+  const engines: PageKnowledge[] = [];
   for (const frame of scoped.frames ?? []) {
     if (!frame.routes.some(route => routeMatcher(route).test(clean))) continue;
     entries.push(frame.detail);
     workflows.push(...frame.recipes);
+    engines.push(frame);
   }
   const bySurface = new Map(scoped.pages.map(p => [p.surface, p]));
   const at = scoped === knowledge ? pageForPath(knowledge, path) : openPageForPath(knowledge, path, options.allows);
@@ -408,6 +417,9 @@ export function resolveKnowledge(knowledge: GeneratedKnowledge, path: string, op
       const other = bySurface.get(id);
       if (other) entries.push(other.summary);
     }
+    engines.push(page);
   }
+  const summaries = new Map(engines.flatMap(part => pageEngines(scoped, part)).map(e => [e.title, e.summary]));
+  entries.push(...summaries.values());
   return { map: scoped.overview, entries, workflows };
 }

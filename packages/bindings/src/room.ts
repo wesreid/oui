@@ -164,6 +164,8 @@ export function catalogData<Ctx>(catalog: RoomCatalog<Ctx>): RoomCatalogData {
       input: a.input,
       effect: a.effect,
       ...(a.destructive ? { destructive: true } : {}),
+      ...(a.capability ? { capability: a.capability } : {}),
+      ...(a.task ? { task: a.task } : {}),
     })),
     fields: catalog.fields.map(f => ({
       kind: f.kind,
@@ -258,6 +260,9 @@ export function roomActionFamily<Ctx>(options: RoomActionFamilyOptions<Ctx>): Ro
   for (const member of members) {
     if (member.destructive) fail(`cannot hold ${member.id}: it is destructive, and is approved as an action of its own`);
     if (member.effect !== effect) fail(`cannot hold ${member.id}: its effect is ${member.effect}, the family's ${effect}`);
+    // One engine for the family, as one effect: a member that runs on another, or on none where the others run on one, is an action of its own.
+    if (member.capability !== members[0].capability)
+      fail(`cannot hold ${member.id}: it runs on ${member.capability ?? 'no capability'}, the family's on ${members[0].capability ?? 'none'}`);
     const input = member.input as JsonSchema;
     if (input.type !== 'object') fail(`cannot hold ${member.id}: its input is not an object`);
     const op = member.id.startsWith(`${id}-`) ? member.id.slice(id.length + 1) : member.id;
@@ -293,6 +298,9 @@ export function roomActionFamily<Ctx>(options: RoomActionFamilyOptions<Ctx>): Ro
     description,
     control,
     effect,
+    ...(members[0].capability ? { capability: members[0].capability } : {}),
+    // A task the members all do is the family's; members that do different tasks say theirs in their own words.
+    ...(members[0].task && members.every(m => m.task === members[0].task) ? { task: members[0].task } : {}),
     input: {
       type: 'object',
       properties: {

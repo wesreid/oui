@@ -1793,7 +1793,7 @@ export class PageAnalyzer {
     tag: string,
     out: PageAnalysis,
   ): AgentBinding | null {
-    const { id, description, title, effect, destructive, confirm } = value;
+    const { id, description, title, effect, destructive, confirm, capability, task, parameter } = value;
     if (typeof id !== 'string' || typeof description !== 'string' || !description.trim()) {
       out.errors.push({ ...at, message: `<${tag}>'s binding needs a literal \`id\` and \`description\`` });
       return null;
@@ -1801,6 +1801,18 @@ export class PageAnalyzer {
     if (title !== undefined && typeof title !== 'string') {
       out.errors.push({ ...at, message: `"${id}": \`title\` must be a literal` });
       return null;
+    }
+    for (const [key, v] of [['capability', capability], ['task', task], ['parameter', parameter]] as const) {
+      if (v !== undefined && (typeof v !== 'string' || !v.trim())) {
+        out.errors.push({ ...at, message: `"${id}": \`${key}\` must be a literal naming the engine catalog's ${key}` });
+        return null;
+      }
+    }
+    for (const [key, v] of [['task', task], ['parameter', parameter]] as const) {
+      if (v !== undefined && capability === undefined) {
+        out.errors.push({ ...at, message: `"${id}": \`${key}\` names a ${key === 'task' ? 'task' : 'setting'} of a capability: give its \`capability\` too` });
+        return null;
+      }
     }
     if (
       effect !== undefined &&
@@ -1816,6 +1828,9 @@ export class PageAnalyzer {
       ...(effect !== undefined ? { effect: effect as ActionEffect } : {}),
       ...(destructive === true ? { destructive: true } : {}),
       ...(confirm === true ? { confirm: true } : {}),
+      ...(typeof capability === 'string' ? { capability } : {}),
+      ...(typeof task === 'string' ? { task } : {}),
+      ...(typeof parameter === 'string' ? { parameter } : {}),
     };
   }
 
