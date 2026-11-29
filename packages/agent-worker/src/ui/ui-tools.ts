@@ -51,6 +51,7 @@ import {
   resolveActionName,
   type HeldDefinitions,
   type PageAction,
+  LINE_SAYS_ALL,
   type PageSurface,
 } from './page-index.js';
 import { liftAnswerImage } from './answer-image.js';
@@ -426,7 +427,7 @@ function describeTool(shared: Shared): RegisteredTool {
       'Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, ' +
       'or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. ' +
       'A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). ' +
-      `Describe an action before the first time you use it, unless its line in the index already says everything it takes. Up to ${MAX_DESCRIBED_ACTIONS} actions a call.`,
+      `${LINE_SAYS_ALL}: describe an action only then, or once a call to it was refused for its input. Up to ${MAX_DESCRIBED_ACTIONS} actions a call.`,
     inputSchema: {
       type: 'object',
       properties: {

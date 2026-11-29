@@ -269,7 +269,7 @@ function withoutListStart(input: string, start: string): string {
  * heading, the start its action ids or its lines' lists share gives each line
  * the rest (`sharedPrefix`, `listStart`).
  */
-export function indexLine(entry: OUIActionIndexEntry, sharedPrefix = '', listStart = '', ownStart = ''): string {
+export function indexLine(entry: OUIActionIndexEntry, sharedPrefix = '', listStart = '', ownStart = '', withDescription = true): string {
   const input = shortInput(entry.input);
   const notes = [
     entry.input === 'none'
@@ -281,8 +281,26 @@ export function indexLine(entry: OUIActionIndexEntry, sharedPrefix = '', listSta
     entry.effect === 'transaction' || entry.confirm ? 'needs approval' : '',
     entry.async ? `waits for its work${entry.estimatedDuration ? `, ${entry.estimatedDuration}` : ''}` : '',
   ].filter(Boolean);
-  return `- ${entry.id.slice(sharedPrefix.length)}: ${entry.description}${notes.length ? ` (${notes.join('; ')})` : ''}`;
+  const name = entry.id.slice(sharedPrefix.length);
+  const said = notes.length ? ` (${notes.join('; ')})` : '';
+  return withDescription ? `- ${name}: ${entry.description}${said}` : `- ${name}${said}`;
 }
+
+/**
+ * How a surface's heading says its lines give only each action's name and what it takes, its
+ * descriptions left out to fit the index. The one wording of it.
+ */
+export const COMPACT_LINES_NOTE = 'its lines give each action’s name and what it takes, without what it does, to save room';
+
+/**
+ * When a line is not enough to act on: the one rule the model is given, in `ui_act`'s and `ui_describe`'s
+ * descriptions. A line says each input with its type, range, choices, row list or fields, so what it leaves
+ * out is only what it marks: an object or list it does not open, a union it counts, inputs past the first few,
+ * or a surface listed by id only. Measured (2026-11-28, three models): "unless its line already says
+ * everything it takes" left that to judgment, and Haiku described lines that said everything.
+ */
+export const LINE_SAYS_ALL =
+  'An index line says everything its action takes unless it shows "object", "list", "one of N" or "+N more", or its surface lists the action by id only';
 
 /** The longest the page's index is in the model's context, in characters, before surfaces are listed by id only. */
 export const DEFAULT_INDEX_CHARS = 60_000;
@@ -348,8 +366,9 @@ export function foldedPrefixes(page: readonly PageSurface[]): Map<string, string
 }
 
 /** A surface's heading: its name, its id, and the id start, own list and list start its lines leave out. */
-function surfaceHeading(s: PageSurface, prefix: string, listStart = '', ownStart = ''): string {
+function surfaceHeading(s: PageSurface, prefix: string, listStart = '', ownStart = '', compact = false): string {
   const notes = [
+    compact ? COMPACT_LINES_NOTE : '',
     prefix ? sharedPrefixNote(prefix) : '',
     ownStart ? ownRowNote(ownStart) : '',
     listStart ? sharedListNote(listStart) : '',
@@ -398,6 +417,22 @@ export function indexText(page: readonly PageSurface[], maxChars: number = DEFAU
   const shortestFirst = full
     .map((entry, at) => ({ entry, at }))
     .sort((a, b) => surfaceRank(b.entry.surface.id, undefined) - surfaceRank(a.entry.surface.id, undefined) || a.at - b.at);
+  // First each surface's lines lose what they say an action does, and keep its name and what it takes: a line
+  // that says what it takes is acted on without a describe, which an id alone never is (measured 2026-11-28, the
+  // Storyboard with every section open, 2026-11-28). Only then are surfaces listed by id only.
+  for (const { entry } of shortestFirst) {
+    if (total <= maxChars) break;
+    const s = entry.surface;
+    const ownStart = fold ? ownListStart(s, entry.prefix) : '';
+    const listStart = fold ? foldedListStart(s, entry.prefix, ownStart) : '';
+    const compact = [
+      surfaceHeading(s, entry.prefix, listStart, ownStart, true),
+      ...s.index.map((a) => indexLine(a, entry.prefix, listStart, ownStart, false)),
+    ].join('\n');
+    if (compact.length >= entry.text.length) continue;
+    total += compact.length - entry.text.length;
+    entry.text = compact;
+  }
   for (const { entry } of shortestFirst) {
     if (total <= maxChars) break;
     const s = entry.surface;

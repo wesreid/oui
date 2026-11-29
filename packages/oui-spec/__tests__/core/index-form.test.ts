@@ -246,6 +246,63 @@ describe("an action’s index entry", () => {
     );
   });
 
+  it("says a small object's fields and a value that may be left empty, so the line is all a model needs", () => {
+    // A Storyboard's "Mark a region" box (measured 2026-11-28): its line said "value: one of 2", and every model that
+    // drew one described it first.
+    const fraction = (minimum: number) => ({ type: "number" as const, minimum, maximum: 1, "x-unit": "fraction" });
+    const box = {
+      type: "object" as const,
+      additionalProperties: false,
+      required: ["x", "y", "w", "h"],
+      properties: { x: fraction(0), y: fraction(0), w: fraction(0.01), h: fraction(0.01) },
+    };
+    expect(
+      summarizeInput({
+        type: "object",
+        required: ["item", "value"],
+        properties: {
+          item: { type: "string", "x-row-of": "state/lists/editor.storyboard.shot.points.add-box" },
+          value: { anyOf: [box, { type: "null" }] },
+        },
+      }),
+    ).toBe("item: row of state/lists/editor.storyboard.shot.points.add-box, value: null|{x y w h: number 0–1 fraction}");
+    // Fields of different types or units are each said, an optional one marked, parted by ";", never ", ".
+    expect(
+      summarizeInput({
+        type: "object",
+        required: ["at"],
+        properties: {
+          at: {
+            type: "object",
+            required: ["name"],
+            properties: { name: { type: "string" }, size: { type: "integer", minimum: 1, maximum: 9 }, bold: { type: "boolean" } },
+          },
+        },
+      }),
+    ).toBe("at: {name; size?: integer 1–9; bold?: boolean}");
+    // An object with more fields, or a field that is itself an object, list or union, stays counted.
+    const many = Object.fromEntries(["a", "b", "c", "d", "e"].map((n) => [n, { type: "number" as const }]));
+    expect(summarizeInput({ type: "object", properties: { v: { type: "object", properties: many } } })).toBe(
+      "v?: object(5)",
+    );
+    expect(
+      summarizeInput({
+        type: "object",
+        properties: { v: { type: "object", properties: { pts: { type: "array", items: { type: "number" } } } } },
+      }),
+    ).toBe("v?: object(1)");
+    // A union of more than a value and null is still counted.
+    expect(
+      summarizeInput({
+        type: "object",
+        properties: { v: { anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }] } },
+      }),
+    ).toBe("v?: one of 3");
+    expect(summarizeInput({ type: "object", properties: { v: { anyOf: [{ type: "number", minimum: 0 }, { type: "null" }] } } })).toBe(
+      "v?: null|number ≥0",
+    );
+  });
+
   it("keeps the first sentence of a description, on one line", () => {
     expect(
       firstSentence(

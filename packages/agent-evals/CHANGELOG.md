@@ -1,5 +1,11 @@
 # @ouispec/agent-evals
 
+## 0.49.3
+
+### Patch Changes
+
+- A `request_user_decision` card is what the turn showed the person, as a `present_options` card is: its context and question are in `says`, `mustNotSay` and the choices a turn offered. Opus asked for a studio's number on one (studio-api autonomy-done-own-fact, 2026-11-28), and the eval read its reply alone. `choicesOf` is exported.
+
 ## 0.49.1
 
 ### Patch Changes

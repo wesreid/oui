@@ -141,10 +141,12 @@ export {
   type PageStateFit,
 } from './ui/observations.js';
 export {
+  COMPACT_LINES_NOTE,
   DEFAULT_INDEX_CHARS,
   indexDiff,
   indexLine,
   indexText,
+  LINE_SAYS_ALL,
   pageActions,
   pageFingerprint,
   pageFromIndex,

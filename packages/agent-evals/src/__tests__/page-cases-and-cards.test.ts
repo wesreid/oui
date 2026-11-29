@@ -17,7 +17,7 @@ import { conversationOf, messageText, type ChatRequest, type ScriptedReply } fro
 import { deriveInputSchema, toolName, type OuiManifest } from '@ouispec/bindings';
 import type { AgentEvalSuite } from '@ouispec/contract';
 import { createFixturePage } from '../page.js';
-import { check, runEvals, shownToCustomer, type EvalTurnRecord } from '../run.js';
+import { check, choicesOf, runEvals, shownToCustomer, type EvalTurnRecord } from '../run.js';
 import { configFor, recordWith, scratch } from './support.js';
 
 const dirs: Array<() => void> = [];
@@ -182,6 +182,25 @@ describe('what a turn showed the person', () => {
       ),
     ).toBe('Here is the concept.\n\nFive more pages are on the site.\n\nShould I read them?\n- Yes, read them: More screens and proof\n- No');
     expect(shownToCustomer(record('Done.', []))).toBe('Done.');
+  });
+
+  it('takes a request_user_decision card as it takes present_options: its context, its question and its options', async () => {
+    // Opus asked for the studio's number on such a card (studio-api autonomy-done-own-fact, 2026-11-28), and the eval read
+    // its reply alone, which did not ask.
+    const cards = choicesOf([
+      { name: 'ui_act', args: { action: 'generate_music_name', input: { value: 'Open Day' } } },
+      {
+        name: 'request_user_decision',
+        args: { question: "What's your studio's phone number?", context: 'The song is set up; the last line is the number.' },
+      },
+      { name: 'present_options', args: { prompt: 'Generate it now?', options: [{ label: 'Yes', value: 'yes' }] } },
+    ]);
+    expect(cards).toEqual([
+      { question: "The song is set up; the last line is the number.\n\nWhat's your studio's phone number?", options: [] },
+      { question: 'Generate it now?', options: [{ label: 'Yes', value: 'yes' }] },
+    ]);
+    const asked = record("I'll set this up in Generate music.", cards);
+    expect(await check({ says: [{ pattern: 'number', flags: 'i' }] }, asked, '', null)).toEqual([]);
   });
 
   it('is what `says` and `mustNotSay` hold: a question asked on a card is asked, and a card says what it shows', async () => {
