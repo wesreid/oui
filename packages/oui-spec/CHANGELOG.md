@@ -1,5 +1,11 @@
 # oui-spec
 
+## 0.17.2
+
+### Patch Changes
+
+- A small object or a value that may be empty is said in full on an index line only where the line still shows every input it showed, never inside a list, and only where that says the value whole (`null|object(16)` stays `one of 2`); a range says its fields are numbers (`{x y w h: 0–1 fraction}`). In 0.17.1 an image generation's references pushed its seed and width off the line, and an app's most crowded page grew 87 characters; it now grows 73.
+
 ## 0.17.1
 
 ### Patch Changes

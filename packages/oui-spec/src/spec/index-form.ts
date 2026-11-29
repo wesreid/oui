@@ -159,7 +159,7 @@ export function rowListOf(schema: JSONSchema): string | null {
  * titles are in the page state under that name, so the line is all a model
  * needs to act, and it reads the same however many rows there are now.
  */
-function valueSummary(schema: JSONSchema): string {
+function valueSummary(schema: JSONSchema, inline = true): string {
   // `x-ref` on an array addresses its items (as on the items themselves).
   if (schema.type === "array") {
     const itemRows =
@@ -181,8 +181,11 @@ function valueSummary(schema: JSONSchema): string {
     // A value that may be left empty is its one other member, said with "null|" before it: "one of 2" names
     // neither, so a model asked what a box takes had to describe it first (measured 2026-11-28).
     const others = union.filter((m) => typeOf(m) !== "null");
-    if (others.length === 1 && others.length < union.length)
-      return `null|${valueSummary(others[0])}`;
+    if (inline && others.length === 1 && others.length < union.length) {
+      // Only where it then says the value whole: "null|object(16)" or "null|one of 7" still sends a model to the definition.
+      const value = valueSummary(others[0], inline);
+      if (!/^(object|one of |list)/.test(value)) return `null|${value}`;
+    }
     return `one of ${union.length}`;
   }
   const type = typeOf(schema);
@@ -208,11 +211,14 @@ function valueSummary(schema: JSONSchema): string {
     return schema.format ? `string(${schema.format})` : "string";
   }
   if (type === "array")
-    return schema.items ? `list of ${valueSummary(schema.items)}` : "list";
+    // A list's items are said plainly: the agent runtime says a list is one, whatever its items are.
+    return schema.items
+      ? `list of ${valueSummary(schema.items, false)}`
+      : "list";
   if (type === "object") {
     const n = Object.keys(schema.properties ?? {}).length;
     return (
-      (n > 0 && smallObjectSummary(schema)) ||
+      (n > 0 && inline && smallObjectSummary(schema)) ||
       (n > 0 ? `object(${n})` : "object")
     );
   }
@@ -225,7 +231,7 @@ const INLINE_OBJECT_CHARS = 56;
 
 /**
  * A small object of plain fields said in full, so a line that takes one is all a model needs:
- * `{x y w h: number 0–1 fraction}` when every field is a number in one unit (the range spans
+ * `{x y w h: 0–1 fraction}` when every field is a number in one unit (the range spans
  * them all), else each field with its type, `{name; size?: number 0–100}`. Fields are parted
  * by spaces and ";", never ", ", which parts an input's properties. Null for an object with
  * more fields, a field that is itself an object, list or union, or one too long for a line:
@@ -270,11 +276,12 @@ function smallObjectSummary(schema: JSONSchema): string | null {
           : max !== undefined
             ? ` ≤${max}`
             : "";
-    text = `{${names.join(" ")}: ${typeOf(fields[0])}${range}${unitOf(fields[0])}}`;
+    // A range says the fields are numbers; with none, the type does.
+    text = `{${names.join(" ")}: ${range ? range.trim() : typeOf(fields[0])}${unitOf(fields[0])}}`;
   } else {
     text = `{${names
       .map((n) => {
-        const summary = valueSummary(properties[n]);
+        const summary = valueSummary(properties[n], false);
         const name = `${n}${required.has(n) ? "" : "?"}`;
         return summary === "string" ? name : `${name}: ${summary}`;
       })
@@ -312,24 +319,35 @@ export function summarizeInput(schema: JSONSchema | undefined): string {
     ...names.filter((n) => required.has(n)),
     ...names.filter((n) => !required.has(n)),
   ];
-  const parts = ordered
-    .slice(0, INDEX_INPUT_PROPERTIES)
-    .map(
-      (n) =>
-        `${n}${required.has(n) ? "" : "?"}: ${valueSummary(properties[n])}`,
-    );
+  const said = (n: string, inline: boolean) =>
+    `${n}${required.has(n) ? "" : "?"}: ${valueSummary(properties[n], inline)}`;
   // Whole properties, never one cut off in the middle: a list's name or a value cut short names
   // nothing. What does not fit is counted, as what is past the first few is.
-  const line = (shown: number) => {
+  const line = (parts: readonly string[], shown: number) => {
     const more = ordered.length - shown;
     return [
       ...parts.slice(0, shown),
       ...(more > 0 ? [`+${more} more`] : []),
     ].join(", ");
   };
-  let shown = parts.length;
-  while (shown > 1 && line(shown).length > INDEX_INPUT_CHARS) shown--;
-  return clip(line(shown), INDEX_INPUT_CHARS);
+  const fit = (parts: readonly string[]) => {
+    let shown = parts.length;
+    while (shown > 1 && line(parts, shown).length > INDEX_INPUT_CHARS) shown--;
+    return shown;
+  };
+  // Each property said plainly, then each small object or value that may be empty said in full
+  // where the line still shows every property it showed: one value's fields never cost another its place.
+  let parts = ordered
+    .slice(0, INDEX_INPUT_PROPERTIES)
+    .map((n) => said(n, false));
+  const shown = fit(parts);
+  for (let i = 0; i < shown; i++) {
+    const full = said(ordered[i], true);
+    if (full === parts[i]) continue;
+    const trial = parts.map((part, at) => (at === i ? full : part));
+    if (fit(trial) >= shown) parts = trial;
+  }
+  return clip(line(parts, shown), INDEX_INPUT_CHARS);
 }
 
 /** The longest lead-in before a quoted title that is still a lead-in ("Turn on or off", "Choose the face of"). */

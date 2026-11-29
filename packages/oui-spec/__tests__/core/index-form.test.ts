@@ -265,7 +265,7 @@ describe("an action’s index entry", () => {
           value: { anyOf: [box, { type: "null" }] },
         },
       }),
-    ).toBe("item: row of state/lists/editor.storyboard.shot.points.add-box, value: null|{x y w h: number 0–1 fraction}");
+    ).toBe("item: row of state/lists/editor.storyboard.shot.points.add-box, value: null|{x y w h: 0–1 fraction}");
     // Fields of different types or units are each said, an optional one marked, parted by ";", never ", ".
     expect(
       summarizeInput({
@@ -301,6 +301,36 @@ describe("an action’s index entry", () => {
     expect(summarizeInput({ type: "object", properties: { v: { anyOf: [{ type: "number", minimum: 0 }, { type: "null" }] } } })).toBe(
       "v?: null|number ≥0",
     );
+  });
+
+  it("says a value in full only where the line still shows every property it showed, and never inside a list", () => {
+    const ref = {
+      type: "object" as const,
+      properties: { assetId: { type: "string" as const }, characterId: { type: "string" as const }, layerId: { type: "string" as const } },
+    };
+    const px = { type: "number" as const, minimum: 64, maximum: 4096, "x-unit": "px" };
+    // An image generation: saying a reference's fields would push the seed and the width off the line.
+    expect(
+      summarizeInput({
+        type: "object",
+        required: ["prompt"],
+        properties: { prompt: { type: "string" }, height: px, references: { type: "array", items: ref }, seed: { type: "integer" }, width: px },
+      }),
+    ).toBe("prompt: string, height?: number 64–4096 px, references?: list of object(3), seed?: integer, width?: number 64–4096 px");
+    // A value that may be empty, on a line with no room for its fields, is counted as before.
+    const box = {
+      anyOf: [
+        { type: "object" as const, required: ["x", "y"], properties: { x: { type: "number" as const }, y: { type: "number" as const } } },
+        { type: "null" as const },
+      ],
+    };
+    const wide = Object.fromEntries(
+      ["first_property_name", "second_property_name", "third_property_nm", "fourth_nm"].map((n) => [n, { type: "string" as const }]),
+    );
+    expect(summarizeInput({ type: "object", required: Object.keys(wide), properties: { ...wide, at: box } })).toBe(
+      "first_property_name: string, second_property_name: string, third_property_nm: string, fourth_nm: string, at?: one of 2",
+    );
+    expect(summarizeInput({ type: "object", properties: { at: box } })).toBe("at?: null|{x y: number}");
   });
 
   it("keeps the first sentence of a description, on one line", () => {
