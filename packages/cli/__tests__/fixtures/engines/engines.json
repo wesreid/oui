@@ -1,0 +1,95 @@
+{
+  "engines": [
+    {
+      "id": "pictures-v3",
+      "capability": "image",
+      "feature": "Studio Imaging",
+      "description": "Makes pictures from a prompt, following up to ten reference pictures, and edits a picture: by an instruction in words, by filling or removing what is selected, by widening the canvas, or by lighting it again.",
+      "tasks": [
+        {
+          "id": "generate",
+          "label": "Generate from a prompt",
+          "description": "Makes new pictures from the prompt, following the reference pictures when there are any.",
+          "inputs": { "prompt": "required", "references": "optional", "source": "refused", "mask": "refused" },
+          "parameters": ["seed", "steps"],
+          "limits": [{ "label": "Output area", "max": 1048576, "unit": "pixels", "when": "with two or more reference pictures" }]
+        },
+        {
+          "id": "instruct",
+          "label": "Edit by instruction",
+          "description": "Changes the source picture as an instruction in words says.",
+          "inputs": { "prompt": "required", "source": "required", "references": "optional", "mask": "refused" },
+          "parameters": ["seed"]
+        },
+        {
+          "id": "remove",
+          "label": "Remove an object",
+          "description": "Removes an object or a person from the source picture and fills in what was behind it.",
+          "inputs": { "source": "required", "mask": "required", "prompt": "optional", "references": "refused" }
+        },
+        {
+          "id": "expand",
+          "label": "Expand the canvas",
+          "description": "Widens the source picture and paints what lies beyond its edges.",
+          "inputs": { "source": "required", "prompt": "optional" }
+        }
+      ],
+      "inputs": [
+        { "id": "prompt", "label": "Prompt", "kind": "text", "description": "What to make or change, as a full description of the scene." },
+        {
+          "id": "references",
+          "label": "Reference pictures",
+          "kind": "picture",
+          "maxCount": 10,
+          "description": "Pictures the result follows: a person to keep, a product, a style, a background. Name each one's role in the prompt."
+        },
+        { "id": "source", "label": "Source picture", "kind": "picture", "description": "The picture an edit changes." },
+        { "id": "mask", "label": "Selection", "kind": "mask", "description": "Where an edit applies: what is selected." }
+      ],
+      "parameters": [
+        { "id": "seed", "label": "Seed", "type": "integer", "range": { "min": 0, "max": 2147483647 }, "description": "The same seed and prompt make the same picture." },
+        { "id": "steps", "label": "Quality", "type": "integer", "options": [{ "value": 8, "label": "Draft" }, { "value": 16, "label": "Full" }], "default": 16, "description": "Draft is about twice as fast." }
+      ],
+      "limits": [{ "label": "Output area", "max": 2088960, "unit": "pixels" }],
+      "prompting": [
+        "Put text the picture shows in quotation marks, exactly as it should read.",
+        "Say what is there instead of what is not: there is no negative prompt."
+      ]
+    },
+    {
+      "id": "voice-a",
+      "capability": "speech",
+      "feature": "Studio Voice",
+      "variant": "Natural",
+      "description": "Reads a script aloud in a chosen voice.",
+      "tasks": [],
+      "inputs": [{ "id": "script", "label": "Script", "kind": "text", "description": "The words to say." }],
+      "parameters": [{ "id": "speed", "label": "Speed", "type": "number", "range": { "min": 0.5, "max": 2, "step": 0.1 }, "unit": "×", "default": 1, "description": "How fast it reads." }]
+    },
+    {
+      "id": "voice-b",
+      "capability": "speech",
+      "feature": "Studio Voice",
+      "variant": "Expressive",
+      "description": "Reads a script aloud with the emotion its direction asks for.",
+      "tasks": [],
+      "inputs": [
+        { "id": "script", "label": "Script", "kind": "text", "description": "The words to say." },
+        { "id": "direction", "label": "Direction", "kind": "text", "description": "How to say them: a feeling, a pace." }
+      ],
+      "parameters": [],
+      "availability": "limited",
+      "availabilityNote": "In preview for some accounts."
+    },
+    {
+      "id": "depth-x",
+      "capability": "depth",
+      "feature": "Studio Depth",
+      "description": "Reads how far away each part of a picture is.",
+      "tasks": [],
+      "inputs": [],
+      "parameters": [],
+      "availability": "unavailable"
+    }
+  ]
+}

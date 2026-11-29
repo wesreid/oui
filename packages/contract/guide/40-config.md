@@ -14,6 +14,7 @@ The generator reads every setting from `oui.config.json` at the app's root; path
   "designSystem": ["@acme/ui"],
   "mappings": ["oui/mantine-core.mapping.json"],
   "apiSpec": "@acme/api-client/openapi.json",
+  "models": "src/agent/engines.json",
   "appCatalogs": [{ "module": "src/strategy/catalog.ts", "export": "strategyCanvasCatalog", "hosts": ["StrategyCanvas"] }],
   "unbound": [],
   "outside": [
@@ -50,6 +51,8 @@ A page in the app's frame fails the first three, and a page that binds anything 
 - The knowledge then carries the app's map line by line too (`map`), and a page is placed under another on the map only when that page is open whenever it is.
 - In the tab, `allows` (a predicate: true for each gate the session's person has) scopes everything the assistant is told of the app: pass it to `resolveKnowledge(knowledge, path, { allows })` for the map and page knowledge the turn carries, and to `connectBindings({ knowledge, allows, … })` for the pages `app.navigate` goes to, `ui_find` and `ui_guide { page }` (see [In the tab](#in-the-tab-connecting-the-bindings)). A route is open when every one of its gates is allowed, and a page when any of its routes is.
 - A build whose config names no gates generates exactly what it did before, byte for byte, and a tab that passes no `allows` sees every page.
+
+`models` names the app's engine catalog: the engines its features run on, joined to the controls and room actions that declare a `capability` (see [Engines](#engines-what-the-apps-features-run-on)).
 
 `mappings` lists the app's tier 2 mappings; each emits a bound module into `<out>/bound/` (see [Tier 2](#tier-2-a-design-system-you-do-not-own)).
 

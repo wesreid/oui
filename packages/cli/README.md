@@ -50,6 +50,7 @@ Required, and explicit: nothing an app depends on has a default, so a misconfigu
 | `unbound` | no | Pages whose controls are not all bound yet. It may only shrink. |
 | `outside` | no | Pages the assistant is never on, each by `component` or `route`, with its `reason` (below). |
 | `mapChars` | no | The most characters the app's map takes (2,000–20,000, default 8,000). |
+| `models` | no | The app's engine catalog (`engine-catalog.json`): the engines its features run on, by module path or a path inside the app (below). |
 
 `apiClient` was replaced by `apiSpec`.
 
@@ -67,6 +68,28 @@ export function GenerateMusicPage() {
 ```
 
 Declared, it is the page's description in place of its subtitle or what it offers: its surface's `description`, its knowledge's summary (first sentence) and detail, and its line on the app's map (`says` on the page's line), where its first sentence comes before what the page offers. It is held to the same rule as a subtitle (three words or more, not a loading state); one that breaks it fails the generation, naming where it is written. It is read from source like every declaration, and changes nothing the person sees. A page that declares none is described exactly as before. Under `routeGates` (below) it goes wherever the page's own line and knowledge go: a session that may not see the page is never told it.
+
+## What the features run on: the engine catalog
+
+An app whose features run on engines (the models behind a picture generator, an editor's generative tools, a voice) names its catalog in `models`. The catalog is an input its own build emits from wherever the engines are declared: per engine, its customer `feature` name (and `variant`), what it does, its `tasks` (each with the inputs it takes or refuses, the settings that apply and its limits), its `inputs` (kind, how many), its `parameters` (type, range, unit, options, default), its `limits`, its `prompting` rules and its `availability`. An engine's `id` is a key the knowledge never shows, and an `unavailable` engine is left out.
+
+A control's binding, or a room action's catalog entry, says what it runs on:
+
+```tsx
+<Button agent={{ id: 'images.create.generate', description: 'Make pictures from the prompt.', capability: 'image', task: 'generate' }} onClick={generate}>Generate</Button>
+```
+
+A field that sets one of the engine's settings names it with `parameter` (a room action's input property, with `"x-engine-parameter": "<id>"`): its input schema then carries the setting's range (narrowed to the control's own), unit, options, default and words from the catalog, so the assistant's tool says what the engine takes.
+
+With a catalog the build refuses a `capability` it does not name, a `task` none of its engines does, a setting none of them has or one whose type is not the field's; a `task` or `parameter` always needs its `capability`. The knowledge then has:
+
+- `engines`: a feature each, with a summary, its detail (every variant's tasks, inputs, settings, limits and prompting rules) and `usedBy`, every control and room action that runs on it with its page;
+- on each page, the features it uses (`engines`), and beside each control and room action in its detail, `Runs on <feature> (<task>)`; `resolveKnowledge` carries the summary of each feature a page uses with that page;
+- one line on the app's map naming every feature, each read whole by its name with `ui_guide { page }`, as a page is.
+
+No engine is put into every page: `ui_guide { page: "<feature>" }` reads one whole (with its uses, scoped to the pages the session may see), and `ui_find` ranks features and pages beside the actions, finding a control by its engine's words too ("does the picture generator take a reference picture?" finds the control that generates, with what it takes, then the feature).
+
+A room action's line in its page's detail also says, briefly, what it takes: each input by name, "(required)" when it must be given, and the first clause of what it is, within 160 characters (`ROOM_INPUT_CHARS`).
 
 ## One build, several brands: gated routes
 

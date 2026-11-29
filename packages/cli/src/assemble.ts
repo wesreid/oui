@@ -554,6 +554,9 @@ function controlAction(
     ...(c.binding.destructive ? { destructive: true } : {}),
     ...(c.binding.confirm ? { confirm: true } : {}),
     ...(c.itemized ? { itemized: true } : {}),
+    ...(c.binding.capability ? { capability: c.binding.capability } : {}),
+    ...(c.binding.task ? { task: c.binding.task } : {}),
+    ...(c.binding.parameter ? { parameter: c.binding.parameter } : {}),
     reach,
     declaredIn: c.declaredIn,
   };
@@ -834,6 +837,8 @@ export function roomSurface(
     input: a.input,
     effect: a.effect,
     ...(a.destructive ? { destructive: true } : {}),
+    ...(a.capability ? { capability: a.capability } : {}),
+    ...(a.task ? { task: a.task } : {}),
     reach: [where(a.control)],
   }));
   const observations: ManifestObservation[] = catalog.observations.map(o => ({ ...o }));

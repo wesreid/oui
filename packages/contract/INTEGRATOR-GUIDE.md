@@ -48,6 +48,7 @@ Every schema of the contract is versioned together by `MANIFEST_VERSION`, and th
 | [`room-catalog-data.json`](schemas/room-catalog-data.json) | `RoomCatalogData` | `https://schemas.closurestudio.ai/oui/v1/room-catalog-data.json` |
 | [`oui-manifest.json`](schemas/oui-manifest.json) | `OuiManifest` | `https://schemas.closurestudio.ai/oui/v1/oui-manifest.json` |
 | [`generated-knowledge.json`](schemas/generated-knowledge.json) | `GeneratedKnowledge` | `https://schemas.closurestudio.ai/oui/v1/generated-knowledge.json` |
+| [`engine-catalog.json`](schemas/engine-catalog.json) | `EngineCatalog` | `https://schemas.closurestudio.ai/oui/v1/engine-catalog.json` |
 | [`oui-config.json`](schemas/oui-config.json) | `OuiConfigFile` | `https://schemas.closurestudio.ai/oui/v1/oui-config.json` |
 | [`approvals.json`](schemas/approvals.json) | its 25 `$defs`, one type each | `https://schemas.closurestudio.ai/oui/v1/approvals.json` |
 | [`event-declarations.json`](schemas/event-declarations.json) | `EventDeclarationDocument` | `https://schemas.closurestudio.ai/agent-sdk/event-declarations/v1.json` |
@@ -136,6 +137,9 @@ A page then declares what each use means, with values the generator can read wit
 > | `effect` | ActionEffect |  | What using it does: what reach paths, data and verification are derived from. |
 > | `destructive` | boolean |  | It removes or replaces something the person made; running it needs the person's approval. |
 > | `confirm` | boolean |  | It changes what the person is working in (their account, project or role) rather than their work; the assistant asks before using it. |
+> | `capability` | string |  | The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`) names it: its knowledge says which engine does the work, and each engine's knowledge says where it is used. |
+> | `task` | string |  | Which of that capability's engines' tasks it does, by the task's id; absent when it does whatever the person chooses. |
+> | `parameter` | string |  | For a field that sets one of the engine's settings: the setting's id. |
 > | `item` | AgentItem |  | Set when the control is one of a list's rows: which row. |
 
 **Binding values are build-time constants.** The generator reads them from source: a literal, a `const` it can follow, a property of a constant object, a template literal or `+` over those, or a single-literal type read through the type checker. A value built by a call (`t('save')`) fails the build, naming the binding. A field's `hint` and `placeholder` join its tool description the same way.
@@ -370,6 +374,8 @@ A catalog in the app itself is listed in `oui.config.json` under `appCatalogs`; 
 > | `input` | JsonSchema | yes | An object schema: a tool's input is one, never a union at its top level. |
 > | `effect` | ActionEffect | yes | What it changes: the document (`edit`), the selection, the view, files, backend data, a job, a transaction. |
 > | `destructive` | boolean |  | It removes or replaces something the person made; running it needs the person's approval. |
+> | `capability` | string |  | The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`) names it, as a control's binding names it (`agent-binding.json`). |
+> | `task` | string |  | Which of that capability's engines' tasks it does, by the task's id. |
 
 > **Schema:** [`room-catalog-data.json#/$defs/RoomFieldData`](schemas/room-catalog-data.json) · `https://schemas.closurestudio.ai/oui/v1/room-catalog-data.json#/$defs/RoomFieldData` · TypeScript: `RoomFieldData` from `@ouispec/contract`
 >
@@ -476,6 +482,7 @@ Every input, value and observation schema, here and in tier 1, is written in the
 > | `anyOf` | JsonSchema[] |  |  |
 > | `default` | unknown |  |  |
 > | `x-unit` | string |  | The unit a number is in: `px`, `%`, `°`. |
+> | `x-engine-parameter` | string |  | On a room action's input property: the setting of the action's engine it sets, by the setting's id in the app's engine catalog (`engine-catalog.json`). |
 > | `x-space` | string |  | The frame a length, a point or a fraction is measured in, in the room's own words: `artboard` (from its top left), `canvas`, `layer` (the layer's own content), `artboard-fraction` (0–1 of the artboard's width and height). |
 > | `x-rows` | RowList |  | On an array of objects in an observation: the list is a collection the assistant addresses rows of (a document's layers, its artboards). |
 > | `x-ref` | string[] |  | On a string (or the items of an array of strings) in an action's input: the value addresses a row of one of the surface's `x-rows` lists, each named `<observation id>/<list property>`, or `<observation id>` when the observation itself is the list. |
@@ -500,6 +507,7 @@ The generator reads every setting from `oui.config.json` at the app's root; path
   "designSystem": ["@acme/ui"],
   "mappings": ["oui/mantine-core.mapping.json"],
   "apiSpec": "@acme/api-client/openapi.json",
+  "models": "src/agent/engines.json",
   "appCatalogs": [{ "module": "src/strategy/catalog.ts", "export": "strategyCanvasCatalog", "hosts": ["StrategyCanvas"] }],
   "unbound": [],
   "outside": [
@@ -537,6 +545,8 @@ A page in the app's frame fails the first three, and a page that binds anything 
 - In the tab, `allows` (a predicate: true for each gate the session's person has) scopes everything the assistant is told of the app: pass it to `resolveKnowledge(knowledge, path, { allows })` for the map and page knowledge the turn carries, and to `connectBindings({ knowledge, allows, … })` for the pages `app.navigate` goes to, `ui_find` and `ui_guide { page }` (see [In the tab](#in-the-tab-connecting-the-bindings)). A route is open when every one of its gates is allowed, and a page when any of its routes is.
 - A build whose config names no gates generates exactly what it did before, byte for byte, and a tab that passes no `allows` sees every page.
 
+`models` names the app's engine catalog: the engines its features run on, joined to the controls and room actions that declare a `capability` (see [Engines](#engines-what-the-apps-features-run-on)).
+
 `mappings` lists the app's tier 2 mappings; each emits a bound module into `<out>/bound/` (see [Tier 2](#tier-2-a-design-system-you-do-not-own)).
 
 > **Schema:** [`oui-config.json`](schemas/oui-config.json) · `https://schemas.closurestudio.ai/oui/v1/oui-config.json` · TypeScript: `OuiConfigFile` from `@ouispec/contract`
@@ -557,8 +567,107 @@ A page in the app's frame fails the first three, and a page that binds anything 
 > | `unbound` | string[] |  | Page components whose interactive controls are not all bound yet. |
 > | `outside` | OutsideEntry[] |  | Pages the assistant is never on: pages before sign-in, and public pages a link opens (a share link, a confirmation link). |
 > | `mapChars` | integer |  | The most characters the app's map takes: the knowledge's overview, which lists every page, how to reach it and what it offers, and which the assistant always has. |
+> | `models` | string |  | The app's engine catalog (`engine-catalog.json`): the engines its features run on, by module path or a path inside the app, as `apiSpec` is named. |
 > | `appCatalogs` | AppCatalogEntry[] |  | Room catalogs the app itself declares (tier 3, a page's own editor), each loaded through the app's own Vite config so its modules resolve as the app build resolves them: the app needs `vite` among its own dependencies. |
 > | `shell` | ShellEntry[] |  | The app's frame: components mounted around the pages rather than by a route (a sidebar, a top bar, a phone tab bar, a toast host). |
+
+## Engines: what the app's features run on
+
+An app whose features run on engines (the models behind a picture generator, an editor's generative tools, a voice) names its engine catalog in `oui.config.json`:
+
+```json
+{
+  "models": "src/agent/engines.json"
+}
+```
+
+The catalog is an input the app's own build emits from wherever its engines are declared, never written by hand for the assistant: each engine's customer name (`feature`, and `variant` when a feature has several), what it does, its tasks, what it takes, its settings with their ranges and options, its limits and how to write its prompt. An engine's `id` is a stable key the knowledge never shows, so an app that keeps its engines' own names out of what people see keeps them out of the assistant's knowledge too. An `unavailable` engine is left out.
+
+A control or room action says which engine it runs on with `capability`, and which of its tasks with `task`:
+
+```tsx
+<Button agent={{ id: 'images.create.generate', description: 'Make pictures from the prompt.', capability: 'image', task: 'generate' }} onClick={generate}>Generate</Button>
+```
+
+A room action declares the same two in its catalog entry. A field that sets one of the engine's settings names it with `parameter` (a room action's input property with `x-engine-parameter`), and its input schema gets the setting's range, narrowed to the control's own, its unit, options, default and words. With a catalog, the build refuses a `capability` it does not name, a `task` none of that capability's engines does, and a setting none of them has or of another type than the field's; without one, every declaration is carried into the manifest as written.
+
+What the generator emits from it, in the knowledge's `engines`, a feature each:
+
+- **summary**: one paragraph, what the feature does and its tasks. A page whose controls or rooms run on it lists it (`PageKnowledge.engines`), and `resolveKnowledge` carries the summary with that page's knowledge.
+- **detail**: each variant in full, a section each: each task with the inputs it takes and its limits, each input with its kind and how many, each setting with its range, unit, options and default, the limits, and the prompting rules.
+- **usedBy**: every control and room action that runs on it, with its page and where on the page it is.
+
+A page's knowledge names the feature beside each control that runs on it, and the app's map lists every feature by name. No engine is stuffed into every page: the whole of one is read by its name with `oui.guide` (`page` set to the feature's name, as for a page), which adds where it is used, scoped to the pages the session may see; and `oui.find` ranks engines with the actions, a control that runs on one found by its engine's words too ("does the picture generator take a reference picture?").
+
+> **Schema:** [`engine-catalog.json`](schemas/engine-catalog.json) · `https://schemas.closurestudio.ai/oui/v1/engine-catalog.json` · TypeScript: `EngineCatalog` from `@ouispec/contract`
+>
+> | Field | Type | Required | What it is |
+> |---|---|---|---|
+> | `engines` | Engine[] | yes |  |
+
+> **Schema:** [`engine-catalog.json#/$defs/Engine`](schemas/engine-catalog.json) · `https://schemas.closurestudio.ai/oui/v1/engine-catalog.json#/$defs/Engine` · TypeScript: `Engine` from `@ouispec/contract`
+>
+> | Field | Type | Required | What it is |
+> |---|---|---|---|
+> | `id` | string | yes | A stable key, unique in the catalog. |
+> | `capability` | string | yes | What controls and room actions name to say they run on it (their `capability`). |
+> | `feature` | string | yes | The feature's name as people see it ("Studio Imaging"): engines that share it are one entry of the knowledge, a section each. |
+> | `variant` | string |  | This variant's name within the feature ("Fast", "Expressive"), when the feature has more than one. |
+> | `description` | string | yes | What it does, in customer words: one paragraph naming every task. |
+> | `tasks` | EngineTask[] | yes | The tasks it does, each one way of using it. |
+> | `inputs` | EngineInput[] | yes | Everything it takes besides its settings: the prompt, pictures, a mask, a recording. |
+> | `parameters` | EngineParameter[] | yes | Its settings, each with its range or options. |
+> | `limits` | EngineLimit[] |  | Limits on what it makes or takes, whatever the task: an output area, a length. |
+> | `prompting` | string[] |  | How to write its prompt, a rule each, as its makers document it. |
+> | `availability` | "general" \| "limited" \| "unavailable" |  | Whether people can use it: `general` (the default), `limited` (say `availabilityNote`), or `unavailable` (left out of the knowledge). |
+> | `availabilityNote` | string |  | Who can use it, or when, for a `limited` engine. |
+
+> **Schema:** [`engine-catalog.json#/$defs/EngineTask`](schemas/engine-catalog.json) · `https://schemas.closurestudio.ai/oui/v1/engine-catalog.json#/$defs/EngineTask` · TypeScript: `EngineTask` from `@ouispec/contract`
+>
+> | Field | Type | Required | What it is |
+> |---|---|---|---|
+> | `id` | string | yes | What a control or room action names as its `task`; unique among the engine's tasks. |
+> | `label` | string | yes | What people call it ("Edit by instruction"). |
+> | `description` | string | yes | What it does, in a sentence or two. |
+> | `inputs` | map of "required" \| "optional" \| "refused" |  | Which of the engine's inputs it takes, by id: each `required`, `optional` or `refused`. |
+> | `parameters` | string[] |  | Which of the engine's settings apply, by id. |
+> | `limits` | EngineLimit[] |  | Limits of this task only ("Output area: at most 1,048,576 pixels with two or more references"). |
+
+> **Schema:** [`engine-catalog.json#/$defs/EngineInput`](schemas/engine-catalog.json) · `https://schemas.closurestudio.ai/oui/v1/engine-catalog.json#/$defs/EngineInput` · TypeScript: `EngineInput` from `@ouispec/contract`
+>
+> | Field | Type | Required | What it is |
+> |---|---|---|---|
+> | `id` | string | yes | Unique among the engine's inputs. |
+> | `label` | string | yes | What people call it ("Reference pictures"). |
+> | `kind` | EngineInputKind | yes |  |
+> | `maxCount` | integer |  | How many it takes at most; absent for one. |
+> | `description` | string | yes | What it does to the result, and what makes a good one. |
+
+> **Schema:** [`engine-catalog.json#/$defs/EngineParameter`](schemas/engine-catalog.json) · `https://schemas.closurestudio.ai/oui/v1/engine-catalog.json#/$defs/EngineParameter` · TypeScript: `EngineParameter` from `@ouispec/contract`
+>
+> | Field | Type | Required | What it is |
+> |---|---|---|---|
+> | `id` | string | yes | Unique among the engine's settings. |
+> | `label` | string | yes | What people call it ("Seed"). |
+> | `type` | "integer" \| "number" \| "boolean" \| "string" | yes | Its value's type: a choice among `options` is a `string` with options. |
+> | `range` | EngineRange |  |  |
+> | `unit` | string |  | The unit of its value ("seconds", "pixels"). |
+> | `options` | EngineOption[] |  | The values it takes, when it is a choice. |
+> | `default` | number \| string \| boolean |  | What it is when nothing sets it. |
+> | `description` | string | yes | What it changes in the result. |
+
+> **Schema:** [`generated-knowledge.json#/$defs/EngineKnowledge`](schemas/generated-knowledge.json) · `https://schemas.closurestudio.ai/oui/v1/generated-knowledge.json#/$defs/EngineKnowledge` · TypeScript: `EngineKnowledge` from `@ouispec/contract`
+>
+> | Field | Type | Required | What it is |
+> |---|---|---|---|
+> | `title` | string | yes | The feature's name (`Engine.feature`): how a page, `oui.guide` and `oui.find` name it. |
+> | `capabilities` | string[] | yes | The capabilities its engines run, as controls and room actions declare them. |
+> | `variants` | string[] |  | Its variants' names, when it has more than one. |
+> | `summary` | KnowledgeEntry | yes | One paragraph: what it does and its tasks, carried on every page that uses it. |
+> | `detail` | KnowledgeEntry | yes | Each variant in full: what it does, each task with the inputs it takes and its limits, each input, each setting with its range, the limits, and how to write its prompt. |
+> | `tasks` | EngineTaskWords[] | yes | Its variants' tasks, once each by capability and id, in their words: what the app-wide search joins to a control that declares one, and finds the feature by. |
+> | `inputs` | EngineInputWords[] | yes | What its variants take, once each by label: what the app-wide search says a feature takes, and finds it by. |
+> | `usedBy` | EngineUse[] | yes | Every control and room action that runs on it, on every page it is on. |
 
 ## `generate --check` in CI
 
@@ -608,6 +717,9 @@ The two outputs are part of the contract too: the runtime offers the intersectio
 > | `destructive` | boolean |  |  |
 > | `confirm` | boolean |  | It changes what the person is working in (account, project, role): the assistant asks first. |
 > | `itemized` | boolean |  | One of a list's rows: the action takes the row as `item`. |
+> | `capability` | string |  | The capability it runs on, as its binding or room catalog declares it (`agent-binding.json`): the knowledge's `engines` say what that capability's engines do. |
+> | `task` | string |  | Which of the capability's engines' tasks it does, as declared. |
+> | `parameter` | string |  | The engine setting a field sets, as its binding declares it: its input carries the setting's range, unit, options and default from the catalog. |
 > | `reach` | ReachStep[] | yes | How a person gets to it, from the page. |
 > | `declaredIn` | string |  | The source file that declares it, relative to the app. |
 
@@ -621,6 +733,7 @@ The two outputs are part of the contract too: the runtime offers the intersectio
 > | `map` | AppMapLine[] |  | The app's map line by line, present only when a route of the build is gated (`routeGates`): `overview.content` is these lines with every page shown. |
 > | `pages` | PageKnowledge[] | yes |  |
 > | `frames` | PageKnowledge[] |  | The app's frame around the pages (`shell` surfaces), each part with the route patterns it frames. |
+> | `engines` | EngineKnowledge[] |  | The engines the app's features run on, a feature each, from the app's engine catalog (`models`): present only when the config names one. |
 
 ## In the tab: connecting the bindings
 

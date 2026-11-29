@@ -111,6 +111,12 @@
       "minimum": 2000,
       "maximum": 20000
     },
+    "models": {
+      "description": "The app's engine catalog (`engine-catalog.json`): the engines its features run on, by module path or a path inside the app, as `apiSpec` is named. The generator joins each engine to the controls and room actions that declare its `capability`, refuses a `capability` or `task` the catalog does not name, and emits the knowledge's `engines`: what each feature can do, its inputs, settings, limits and prompting rules, and where it is used. Absent: the app names no engines, and a declared `capability` is carried as it is.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
     "appCatalogs": {
       "description": "Room catalogs the app itself declares (tier 3, a page's own editor), each loaded through the app's own Vite config so its modules resolve as the app build resolves them: the app needs `vite` among its own dependencies. Only their declarations are read. Default none.",
       "type": "array",

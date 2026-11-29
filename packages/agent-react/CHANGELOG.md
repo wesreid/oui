@@ -1,5 +1,11 @@
 # @ouispec/agent-react
 
+## 0.49.5
+
+### Patch Changes
+
+- Depends on the current release of the agent SDK.
+
 ## 0.47.0
 
 ### Patch Changes

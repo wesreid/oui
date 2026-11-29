@@ -24,6 +24,9 @@
       "description": "It changes what the person is working in (their account, project or role) rather than their work; the assistant asks before using it.",
       "type": "boolean"
     },
+    "capability": { "description": "The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`) names it: its knowledge says which engine does the work, and each engine's knowledge says where it is used. A build with a catalog refuses one it does not name.", "type": "string", "minLength": 1 },
+    "task": { "description": "Which of that capability's engines' tasks it does, by the task's id; absent when it does whatever the person chooses. Needs `capability`, and a build with a catalog refuses a task none of the capability's engines does.", "type": "string", "minLength": 1 },
+    "parameter": { "description": "For a field that sets one of the engine's settings: the setting's id. With a catalog, the field's input schema gets that setting's range (narrowed to the control's own), unit, options, default and words where the control's props leave them out, and the build refuses a setting none of the capability's engines has, or one whose type is not the field's. Needs `capability`.", "type": "string", "minLength": 1 },
     "item": { "description": "Set when the control is one of a list's rows: which row.", "$ref": "#/$defs/AgentItem" }
   },
   "required": ["id", "description"],

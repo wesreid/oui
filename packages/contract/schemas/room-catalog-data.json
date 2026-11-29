@@ -122,6 +122,16 @@
             "destructive": {
               "description": "It removes or replaces something the person made; running it needs the person's approval.",
               "type": "boolean"
+            },
+            "capability": {
+              "description": "The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`) names it, as a control's binding names it (`agent-binding.json`).",
+              "type": "string",
+              "minLength": 1
+            },
+            "task": {
+              "description": "Which of that capability's engines' tasks it does, by the task's id. Needs `capability`.",
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [

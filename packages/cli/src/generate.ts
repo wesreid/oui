@@ -25,11 +25,13 @@ import {
   loadAppCatalogs,
   loadCatalogs,
   loadControls,
+  loadModels,
   loadNav,
   loadRoutes,
   loadShell,
   personOnlyLookup,
 } from './inputs.js';
+import { declarationProblem, engineIndex, withEngineSettings } from './engines.js';
 import { generateKnowledge } from './knowledge.js';
 import { allowListContent, allowListPath, knownNames, nonAgentFindings, nonAgentOnlyEntries, readAllowList, type NonAgentOnly } from './non-agent.js';
 import { foldedNameCollisions } from './index-names.js';
@@ -104,6 +106,8 @@ export async function generate(config: GeneratorConfig, options: GenerateOptions
   const packageCatalogs = loadCatalogs(config);
   const catalogs = [...packageCatalogs.catalogs, ...(await loadAppCatalogs(config))];
   const api = loadApiOperations(config);
+  const models = loadModels(config);
+  const engines = models.catalog ? engineIndex(models.catalog) : null;
   const nav = loadNav(source, config.nav);
   const routes = loadRoutes(source, config);
   if (routes.pages.length === 0) throw new Error(`No routes found in ${source.rel(config.routes)}`);
@@ -175,6 +179,7 @@ export async function generate(config: GeneratorConfig, options: GenerateOptions
     ...packageCatalogs.errors,
     ...catalogFindings,
     ...api.errors,
+    ...models.errors,
     ...routes.errors,
     ...assembled.errors,
     ...outside.errors,
@@ -187,6 +192,32 @@ export async function generate(config: GeneratorConfig, options: GenerateOptions
     })),
   ];
 
+  // Every engine setting a field or room input sets carries the catalog's range, unit, options and default.
+  if (engines) {
+    const settled = withEngineSettings(assembled.surfaces, engines);
+    assembled.surfaces = settled.surfaces;
+    for (const { action, message } of settled.problems) {
+      const room = action.source === 'room-action' ? catalogs.find(c => action.id.startsWith(`${c.catalog.room}/action/`)) : undefined;
+      errors.push({ file: action.declaredIn ?? room?.package ?? CONFIG_FILE, line: 0, message: `"${action.id}" ${message}` });
+    }
+  }
+  // Every capability and task a control or room action declares is one the catalog has.
+  if (engines) {
+    const seen = new Set<string>();
+    for (const action of assembled.surfaces.flatMap(s => s.actions)) {
+      const problem = action.source === 'room-action' ? null : declarationProblem(engines, action);
+      if (!problem || seen.has(action.id)) continue;
+      seen.add(action.id);
+      errors.push({ file: action.declaredIn ?? CONFIG_FILE, line: 0, message: `"${action.id}" ${problem}` });
+    }
+    for (const { package: pkg, catalog } of catalogs) {
+      for (const action of catalog.actions) {
+        const problem = declarationProblem(engines, action);
+        if (problem) errors.push({ file: pkg, line: 0, message: `${catalog.room} action ${action.id} ${problem}` });
+      }
+    }
+  }
+
   const knowledgeBody = generateKnowledge(
     assembled.surfaces,
     assembled.pages,
@@ -196,6 +227,7 @@ export async function generate(config: GeneratorConfig, options: GenerateOptions
     api.operations,
     outside.outside,
     config.mapChars,
+    engines,
   );
   const buildId = createHash('sha256')
     .update(stableStringify({ surfaces: assembled.surfaces, knowledge: knowledgeBody }, 0))
