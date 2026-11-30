@@ -26,6 +26,7 @@ import {
   roomListProblems,
   roomMeasureProblems,
   routeMatcher,
+  routeTakesId,
   SHOWN_ROWS,
   toolInputProblems,
   toolName,
@@ -38,6 +39,7 @@ import {
   type ReachStep,
   type RoomCatalogData,
   type RouteGates,
+  anItem,
 } from '@ouispec/bindings';
 
 import {
@@ -469,6 +471,8 @@ export function assemble(
     ),
   );
 
+  declareItemTypes(surfaces, pages);
+
   // Tool names are unique across the build.
   const names = new Map<string, string>();
   for (const s of surfaces) {
@@ -554,12 +558,61 @@ function controlAction(
     ...(c.binding.destructive ? { destructive: true } : {}),
     ...(c.binding.confirm ? { confirm: true } : {}),
     ...(c.itemized ? { itemized: true } : {}),
+    ...(c.itemType ? { itemType: c.itemType } : {}),
     ...(c.binding.capability ? { capability: c.binding.capability } : {}),
     ...(c.binding.task ? { task: c.binding.task } : {}),
     ...(c.binding.parameter ? { parameter: c.binding.parameter } : {}),
     reach,
     declaredIn: c.declaredIn,
   };
+}
+
+/**
+ * The kinds of item the build can tell from what its controls declare
+ * (`ManifestAction.itemType`, `ManifestSurface.itemType`), beyond each
+ * control's own:
+ * - an action in a dialog or panel that only controls on items of one kind
+ *   open acts on the item it was opened from, so it is of that kind;
+ * - a page whose address opens one item is of the one kind a page-wide
+ *   `AgentEntity` declares, else of the one kind the rows whose controls go
+ *   there declare (a route's id names one kind of item, so a row that
+ *   declares none says nothing against it).
+ * Where two kinds could be meant, nothing is said: a wrong kind is worse than
+ * none.
+ */
+export function declareItemTypes(surfaces: ManifestSurface[], pages: readonly PageInput[]): void {
+  const byBinding = new Map<string, ManifestAction>();
+  for (const surface of surfaces) for (const action of surface.actions) if (action.source === 'control') byBinding.set(action.id, action);
+  const one = (types: Iterable<string | undefined>): string | undefined => {
+    const set = new Set(types);
+    return set.size === 1 ? [...set][0] : undefined;
+  };
+  for (const action of byBinding.values()) {
+    if (action.itemType) continue;
+    const step = [...action.reach].reverse().find(s => s.kind === 'dialog' || s.kind === 'panel');
+    if (!step || (step.kind !== 'dialog' && step.kind !== 'panel') || step.openedBy.length === 0) continue;
+    // Every control that opens it is on an item of one kind: a dialog a control on no item also opens is not one item's.
+    const type = one(step.openedBy.map(id => byBinding.get(id)?.itemType));
+    if (type) (action as { itemType?: string }).itemType = type;
+  }
+  for (const page of pages) {
+    if (page.frame) continue;
+    const surface = surfaces.find(s => s.id === `page:${page.component}`);
+    if (!surface || !surface.routes.some(routeTakesId)) continue;
+    const declared = one(page.analysis?.pageEntities ?? []);
+    const opened = one(
+      [...byBinding.values()]
+        .filter(a => a.itemized && a.effect && typeof a.effect === 'object' && a.effect.kind === 'navigate')
+        .filter(a => {
+          const to = (a.effect as { to: string }).to;
+          return surface.routes.some(r => r === to || routeMatcher(r).test(to));
+        })
+        // A route's id names one kind of item: a row that declares none says nothing against one that does.
+        .flatMap(a => (a.itemType ? [a.itemType] : [])),
+    );
+    const type = declared ?? opened;
+    if (type) (surface as { itemType?: string }).itemType = type;
+  }
 }
 
 /** A problem after what it is about: `: <shape problem>`, or ` <what it names>`. */
@@ -645,7 +698,12 @@ function toolDescription(
   const parts = [sentence(`${controlVerb(c.kind)} "${c.title || humanizeId(c.binding.id)}": ${c.binding.description}`)];
   if (c.hint && !c.binding.description.includes(c.hint)) parts.push(`The field's hint: ${sentence(c.hint)}`);
   if (c.placeholder) parts.push(`Its placeholder, an example of what goes in it: "${c.placeholder}".`);
-  if (c.itemized) parts.push('It is one per row: say which row with `item`.');
+  if (c.itemized)
+    parts.push(
+      c.itemType
+        ? `It is one per row, each row ${anItem(c.itemType)}: say which row with \`item\`.`
+        : 'It is one per row: say which row with `item`.',
+    );
   const where = reach.slice(1).map(describeStep).filter(Boolean);
   if (where.length) parts.push(`It is ${where.join(', ')}.`);
   parts.push(...effectSentences(effect, api));

@@ -1,6 +1,6 @@
 # @ouispec/bindings
 
-## 0.26.0
+## 0.27.0
 
 ### Minor Changes
 
@@ -20,6 +20,24 @@
 
 - Updated dependencies
   - oui-spec@0.18.0
+  - @ouispec/contract@0.27.0
+  - @ouispec/agent-events@0.51.0
+
+## 0.26.0
+
+### Minor Changes
+
+- The assistant knows what kind of item each action acts on, keeps what a superseded turn had worked out, and changes only the items the person means.
+
+  - Contract: `ManifestAction.itemType` and `ManifestSurface.itemType`, the kind of item an action acts on and the one item a page's address opens, as the app declares it.
+  - Generator: a control's kind is the nearest `AgentEntity` type around it, else the named type (with an `id`, not named as an option or a choice) of the rows of the nearest list it is in; a list of strings or options declares none, so a row's tag is never taken for the row. A dialog or panel only controls on items of one kind open is of that kind; a page whose address opens one item is of its one page-wide `AgentEntity` type, else of the kind the rows that go there declare. A row control's description says its rows' kind.
+  - Lookup: each `oui.find` result says what it acts on (`actsOn`), `from` says what the person's page lists (`lists`) or has open (`opens`), and when the page lists items of a kind no result acts on while some act on another kind, the answer says so plainly (`note`). New exports `itemTypeWords`, `anItem`, `actionItemType`, `listedItemTypes`.
+  - Agent core: `TurnStoppedMarker.findings`, what a stopped turn had worked out and not yet said; `stoppedTurnFindings` and `turnStoppedFindingsNote`.
+  - Agent worker: a stopped turn's mark carries the end of its thinking, and a later turn's model reads it after the stopped note, so a newer message never starts from less than the turn it replaced knew. The UI rules say to change only the items the person referred to, to say so when the only action found acts on another kind of item, to ask when the target is unclear, and never to leave the person's page to change things elsewhere without saying why first.
+
+### Patch Changes
+
+- Updated dependencies
   - @ouispec/contract@0.26.0
   - @ouispec/agent-events@0.50.0
 

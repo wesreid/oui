@@ -28,6 +28,8 @@ import {
   isTurnEndReason,
   staffMessageNote,
   takeoverNote,
+  stoppedTurnFindings,
+  turnStoppedFindingsNote,
   turnStoppedNote,
   type ApprovalChannel,
   type ApprovalContinuation,
@@ -552,6 +554,13 @@ export async function runAgentTurn(
   const recordedSteps: Array<RecordedStep & { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }> = [];
   const recordedCalls = new Map<string, RecordedCall & { settled: Promise<void> }>();
   let streamedText = '';
+  /**
+   * The model's thinking this turn, as its stream gives it, a block to a
+   * paragraph: what a stopped turn had worked out and not yet said
+   * (`TurnStoppedMarker.findings`), which the turn that follows it reads. Only
+   * a model that says its thinking (a summary the host asked for) gives any.
+   */
+  let thinking = '';
   /**
    * What the model has written this turn, as its stream gives it, ahead of any
    * tool call that follows it in the same step (`replyRecorder`): what a tool
@@ -2388,6 +2397,8 @@ export async function runAgentTurn(
         // A model named by its id is not wrapped: its text is recorded here instead.
         if (typeof config.model === 'string') recordReply(chunk as { type: string; text?: unknown });
         reasoningRelay.onPart(chunk);
+        if (chunk.type === 'reasoning-start' && thinking) thinking += '\n\n';
+        else if (chunk.type === 'reasoning-delta' && typeof (chunk as { text?: unknown }).text === 'string') thinking += (chunk as { text: string }).text;
         // A call no tool of the step can run (a tool the step does not offer, input that would not parse) never
         // reaches `execute`: it is known here, as it arrives, before the step ends or the turn decides to.
         if (chunk.type === 'tool-call' && (chunk as { invalid?: boolean }).invalid) {
@@ -2958,7 +2969,9 @@ export async function runAgentTurn(
       }
     }
 
-    const marker: TurnStoppedMarker = { reason: stopped.reason, at: stopped.at };
+    // What it had worked out and not yet said goes with the mark, for the turn that follows it.
+    const findings = stoppedTurnFindings(thinking);
+    const marker: TurnStoppedMarker = { reason: stopped.reason, at: stopped.at, ...(findings ? { findings } : {}) };
     const newMessages: TurnMessage[] = [
       ...(earlier.expired?.persisted ?? []),
       ...(earlier.continued?.persisted ?? []),
@@ -3189,9 +3202,11 @@ export function convertHistoryToCoreMessages(
       // A stopped turn's last message says so after its text.
       // A message that has only that carries the line as its whole text: an
       // empty text block is refused by a model provider.
+      // What it had worked out and not yet said follows the line, so the turn after it starts from what it knew.
       const stoppedLine = msg.stopped ? turnStoppedNote(msg.stopped) : null;
+      const findingsLine = msg.stopped?.findings?.trim() ? turnStoppedFindingsNote(msg.stopped.findings.trim()) : null;
       const said = msg.content && msg.content.trim() ? msg.content : null;
-      const text = [said, stoppedLine && !said?.includes(stoppedLine) ? stoppedLine : null].filter(Boolean).join('\n\n');
+      const text = [said, stoppedLine && !said?.includes(stoppedLine) ? stoppedLine : null, findingsLine].filter(Boolean).join('\n\n');
       if (text || msg.tool_calls?.length) {
         const parts: Array<TextPart | ToolCallPart> = [];
 

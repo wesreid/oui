@@ -30,6 +30,7 @@ import {
   type PageLinks,
 } from './app.js';
 import { engineGuideText, namedEngine } from './engines.js';
+import { actionItemType, anItem, itemTypeWords, listedItemTypes } from './items.js';
 import type { JsonSchema } from './json-schema.js';
 import { ROOM_SET_PROPERTIES_ID } from './room.js';
 import { buildGates, openPageForPath, scopeKey, scopeKnowledge, scopeManifest, type GateFilter } from './scope.js';
@@ -158,6 +159,8 @@ interface Entry {
   takes: string[];
   /** The pages it is on; empty when it is on every page (the app's frame). */
   pages: AppPage[];
+  /** For an action: the kind of item it acts on (`actionItemType`), when the build declares one. */
+  itemType?: string;
   rank: number;
   terms: Map<string, number>;
   length: number;
@@ -281,11 +284,14 @@ function engineJoin(action: ManifestAction, engines: readonly EngineKnowledge[])
 function entriesOf(manifest: OuiManifest, pages: readonly AppPage[], knowledge: GeneratedKnowledge): Entry[] {
   const out: Entry[] = [];
   const engines = knowledge.engines ?? [];
+  const pageSurfaces = new Map(manifest.surfaces.filter(s => s.kind === 'page').map(s => [s.id, s]));
   for (const surface of manifest.surfaces) {
     if (surface.kind === 'navigation') continue;
     const on = pagesOfSurface(surface, pages);
     const pageWords = on.map(p => p.title).join(' ');
+    const onPages = on.flatMap(p => pageSurfaces.get(p.surface) ?? []);
     for (const action of surface.actions) {
+      const itemType = actionItemType(action, onPages);
       const where = action.reach
         .filter(s => s.kind !== 'route')
         .map(describeStep)
@@ -315,6 +321,7 @@ function entriesOf(manifest: OuiManifest, pages: readonly AppPage[], knowledge: 
           runsOn,
           takes,
           pages: on,
+          ...(itemType ? { itemType } : {}),
           rank: actionRank(action),
           terms,
           length,
@@ -501,6 +508,8 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
     index: Index;
     pages: AppPage[];
     links: PageLinks;
+    /** The kinds of item each page lists, and the one its address opens, by page surface. */
+    kinds: Map<string, { lists: string[]; opens?: string }>;
   } | null = null;
   const ready = () => {
     const key = scopeKey(gates, allows);
@@ -508,7 +517,14 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
       const scoped = scopeKnowledge(knowledge, allows);
       const surfaces = scopeManifest(manifest, allows);
       const pages: AppPage[] = scoped.pages.map(p => ({ surface: p.surface, routes: p.routes, title: p.summary.title }));
-      built = { key, knowledge: scoped, index: buildIndex(entriesOf(surfaces, pages, scoped)), pages, links: pageLinks(pages, surfaces.surfaces) };
+      built = {
+        key,
+        knowledge: scoped,
+        index: buildIndex(entriesOf(surfaces, pages, scoped)),
+        pages,
+        links: pageLinks(pages, surfaces.surfaces),
+        kinds: pageKinds(surfaces, pages),
+      };
     }
     return built;
   };
@@ -529,7 +545,7 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
       }
       const words = searchWords(query);
       if (!words.length) return refuse(`"${query}" has no word to search for: say what the capability does.`);
-      const { index, pages, links, knowledge: scoped } = ready();
+      const { index, pages, links, knowledge: scoped, kinds } = ready();
       const path = location?.() ?? '';
       const onPage = path ? pageAt(scoped, path) : null;
       const current = onPage ? (pages.find(p => p.surface === onPage.surface) ?? null) : null;
@@ -543,20 +559,38 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
       // One result per thing found: a shared action is on many pages, and the nearest one is given.
       const seen = new Set<string>();
       const results: Record<string, unknown>[] = [];
+      const given: Entry[] = [];
       for (const { entry } of scored) {
         if (seen.has(entry.key)) continue;
         seen.add(entry.key);
-        if (results.length < limit) results.push(resultOf(entry, current, pages, links));
+        if (results.length < limit) {
+          results.push(resultOf(entry, current, pages, links));
+          given.push(entry);
+        }
       }
+      // What the person is looking at: the kinds of item their page lists, and the one it has open.
+      const here = current ? kinds.get(current.surface) : undefined;
+      const mismatch = current && here ? otherKindNote(current, here, given) : null;
       return {
         success: true,
         data: {
           query,
-          ...(current ? { from: { page: current.title, route: current.routes[0] } } : {}),
+          ...(current
+            ? {
+                from: {
+                  page: current.title,
+                  route: current.routes[0],
+                  ...(here?.lists.length ? { lists: here.lists.map(itemTypeWords) } : {}),
+                  ...(here?.opens ? { opens: itemTypeWords(here.opens) } : {}),
+                },
+              }
+            : {}),
           results,
           total: seen.size,
           ...(results.length
-            ? {}
+            ? mismatch
+              ? { note: mismatch }
+              : {}
             : { note: 'Nothing in the app matches these words. Try the words a person would see on the control, or fewer words.' }),
         },
       };
@@ -607,6 +641,55 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
       };
     },
   };
+}
+
+/** The kinds of item each page lists (`listedItemTypes`) and the one its address opens, by page surface. */
+function pageKinds(manifest: OuiManifest, pages: readonly AppPage[]): Map<string, { lists: string[]; opens?: string }> {
+  const out = new Map<string, { lists: string[]; opens?: string }>();
+  for (const page of pages) {
+    const on = manifest.surfaces.filter(s => s.kind !== 'navigation' && pagesOfSurface(s, pages).some(p => p.surface === page.surface));
+    const lists = listedItemTypes(on);
+    const opens = manifest.surfaces.find(s => s.id === page.surface)?.itemType;
+    if (lists.length || opens) out.set(page.surface, { lists, ...(opens ? { opens } : {}) });
+  }
+  return out;
+}
+
+/** A kind's words for more than one ("gallery items", "categories", "boxes"). */
+function plural(words: string): string {
+  if (/(?:s|x|z|ch|sh)$/.test(words)) return `${words}es`;
+  if (/[^aeiou]y$/.test(words)) return `${words.slice(0, -1)}ies`;
+  return `${words}s`;
+}
+
+/** Kinds in words, joined as a sentence lists them ("gallery item", "asset image and layered image"), or their plurals. */
+function kindList(types: readonly string[], many = false): string {
+  const words = types.map(itemTypeWords).map(w => (many ? plural(w) : w));
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : (words[0] ?? '');
+}
+
+/**
+ * What a search says when the person's page shows items of some kinds and none
+ * of its results acts on one of them, while some act on items of another kind:
+ * an action on another kind of item, whatever its words, is not a way to change
+ * the ones the person is looking at. Null otherwise.
+ */
+function otherKindNote(current: AppPage, here: { lists: string[]; opens?: string }, given: readonly Entry[]): string | null {
+  const looking = new Set([...here.lists, ...(here.opens ? [here.opens] : [])]);
+  if (looking.size === 0) return null;
+  const acted = given.filter(e => e.kind === 'action' && e.itemType).map(e => e.itemType!);
+  if (acted.length === 0 || acted.some(t => looking.has(t))) return null;
+  const others = [...new Set(acted)].sort();
+  const shown = [...looking].sort();
+  const lead = here.lists.length
+    ? `${current.title} lists ${kindList(here.lists, true)}`
+    : `${current.title} has ${anItem(here.opens!)} open`;
+  return (
+    `${lead}. None of these results acts on ${shown.length > 1 ? 'any of those' : anItem(shown[0])}: ` +
+    `those that act on items act on ${others.length > 1 ? 'other kinds' : 'another kind'} (${kindList(others)}), ` +
+    'which are not what the person is looking at, whatever their words. If the person means the items on their page, ' +
+    'tell them plainly that nothing found does it for those, and ask before changing anything else.'
+  );
 }
 
 /** The control beside an action, in the same dialog or on the same page, that takes a file the person attached. */
@@ -692,6 +775,7 @@ function resultOf(entry: Entry, current: AppPage | null, pages: readonly AppPage
     tool: entry.tool,
     ...(entry.call ? { call: `${entry.tool} with ${entry.call}` } : {}),
     what: clip(entry.what),
+    ...(entry.itemType ? { actsOn: anItem(entry.itemType) } : {}),
     where,
     ...(page ? { page: page.title, route: page.routes[0], ...(page.routes.some(routeTakesId) ? { opensAnItem: true } : {}) } : {}),
     ...(current && page && current.surface === page.surface ? { onThisPage: true } : {}),

@@ -1173,6 +1173,15 @@ export interface ManifestAction {
   /** One of a list's rows: the action takes the row as `item`. */
   itemized?: boolean;
   /**
+   * The kind of item it acts on, as the app declares it: the nearest `AgentEntity` around it (a
+   * row's, or one a whole page is wrapped in), else the named type of the rows of the nearest
+   * list it is rendered in, when that type has an `id` and is not named as an option or a
+   * choice; or, in a dialog or panel only controls on items of one kind open, that kind. Absent
+   * when nothing declares one. The app-wide search says it with each result, so an assistant
+   * never takes an action on one kind of item for a way to change another.
+   */
+  itemType?: string;
+  /**
    * The capability it runs on, as its binding or room catalog declares it
    * (`agent-binding.json`): the knowledge's `engines` say what that capability's engines do.
    */
@@ -1241,6 +1250,13 @@ export interface ManifestSurface {
    * none of its routes is gated.
    */
   gates?: RouteGates;
+  /**
+   * For a page whose address opens one item: that item's kind, as the app declares it (the one
+   * `AgentEntity` type the page renders outside any list, else the one kind the rows whose
+   * controls go to the page declare). Its actions act on that item unless they say another.
+   * Absent when nothing declares one.
+   */
+  itemType?: string;
 }
 
 // ─── The generated knowledge ───────────────────────────────────────────────────
