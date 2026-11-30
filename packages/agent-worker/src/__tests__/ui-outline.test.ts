@@ -220,3 +220,36 @@ describe('describeSchema', () => {
     expect(schemaAt(schema, '#3')).toEqual({ error: 'the input has no member #3: it has 2' });
   });
 });
+
+describe('a choice of hundreds of options, described', () => {
+  const languages = Array.from({ length: 646 }, (_, i) => ({ value: `l${i}`, title: `Language ${i}` }));
+  languages[400] = { value: 'hi', title: 'Hindi' };
+  languages[500] = { value: 'pcm', title: 'Nigerian Pidgin' };
+  languages[501] = { value: 'wes', title: 'Cameroon Pidgin' };
+  const input = {
+    type: 'object',
+    properties: {
+      value: { type: 'string', enum: languages.map((l) => l.value), 'x-enum-titles': languages.map((l) => l.title) },
+    },
+  };
+
+  it('lists each value with its name', () => {
+    const view = describeSchema(input, { path: 'value' });
+    expect('text' in view && view.text).toContain('- "l0" — Language 0');
+  });
+
+  it('finds options by value or name, ignoring case, at a path or in the action’s one choice', () => {
+    const found = describeSchema(input, { find: 'pidgin' });
+    expect('text' in found && found.text).toContain('2 of its 646 options hold "pidgin"');
+    expect('text' in found && found.text).toContain('- "pcm" — Nigerian Pidgin');
+    expect('text' in found && found.text).toContain('- "wes" — Cameroon Pidgin');
+    const byValue = describeSchema(input, { path: 'value', find: 'HI' });
+    expect('text' in byValue && byValue.text).toContain('- "hi" — Hindi');
+    const none = describeSchema(input, { find: 'klingon' });
+    expect('text' in none && none.text).toContain('has no option whose value or name holds "klingon"');
+  });
+
+  it('says when there is no choice to find options in', () => {
+    expect(describeSchema({ type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } }, { find: 'x' })).toHaveProperty('error');
+  });
+});

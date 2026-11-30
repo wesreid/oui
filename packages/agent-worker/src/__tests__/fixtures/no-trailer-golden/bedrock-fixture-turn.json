@@ -82,7 +82,7 @@
           {
             "toolSpec": {
               "name": "ui_describe",
-              "description": "Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). An index line says everything its action takes unless it shows \"object\" or \"list\" with nothing after it, \"object(N)\", \"one of N\" or \"+N more\", or its surface lists the action by id only: describe an action only then, or once a call to it was refused for its input. Up to 8 actions a call.",
+              "description": "Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). A choice of many options is searched by value or name with `find`; an option may be chosen by either. An index line says everything its action takes unless it shows \"object\" or \"list\" with nothing after it, \"object(N)\", \"one of N\" or \"+N more\", or its surface lists the action by id only: describe an action only then, or once a call to it was refused for its input. Up to 8 actions a call.",
               "inputSchema": {
                 "json": {
                   "type": "object",
@@ -104,6 +104,10 @@
                       "type": "integer",
                       "minimum": 1,
                       "description": "With one action: the row to start at, when an answer said its rows continue (\"call again with from: 81\")."
+                    },
+                    "find": {
+                      "type": "string",
+                      "description": "With one action: words to find among a choice’s options, by value or name (\"hindi\"), when it has more than its line names. Searches the choice at `path`, or the action’s one choice."
                     }
                   },
                   "required": [
@@ -327,7 +331,7 @@
           {
             "toolSpec": {
               "name": "ui_describe",
-              "description": "Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). An index line says everything its action takes unless it shows \"object\" or \"list\" with nothing after it, \"object(N)\", \"one of N\" or \"+N more\", or its surface lists the action by id only: describe an action only then, or once a call to it was refused for its input. Up to 8 actions a call.",
+              "description": "Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). A choice of many options is searched by value or name with `find`; an option may be chosen by either. An index line says everything its action takes unless it shows \"object\" or \"list\" with nothing after it, \"object(N)\", \"one of N\" or \"+N more\", or its surface lists the action by id only: describe an action only then, or once a call to it was refused for its input. Up to 8 actions a call.",
               "inputSchema": {
                 "json": {
                   "type": "object",
@@ -349,6 +353,10 @@
                       "type": "integer",
                       "minimum": 1,
                       "description": "With one action: the row to start at, when an answer said its rows continue (\"call again with from: 81\")."
+                    },
+                    "find": {
+                      "type": "string",
+                      "description": "With one action: words to find among a choice’s options, by value or name (\"hindi\"), when it has more than its line names. Searches the choice at `path`, or the action’s one choice."
                     }
                   },
                   "required": [

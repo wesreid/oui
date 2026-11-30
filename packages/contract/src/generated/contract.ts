@@ -100,12 +100,13 @@ export interface JsonSchema {
    */
   'x-routes'?: readonly string[];
   /**
-   * The titles of an `enum`'s first values, in its order: what a person reads each option as,
-   * where that says something its value does not (a song's section `a1` is "Chorus ·
-   * 0:19–0:38"). A choice whose options a page gives at run time carries it, so an assistant's
-   * index of the page names each option by value and title (OUI spec §7.3.8, `choices`) and the
-   * assistant chooses without first asking for the definition. It may name fewer values than
-   * the enum has.
+   * The titles of an `enum`'s values, in its order: what a person reads each option as, where
+   * that says something its value does not (a song's section `a1` is "Chorus · 0:19–0:38", a
+   * language `hi` is "Hindi"). A choice whose options a page gives at run time carries it, so
+   * an assistant's index of the page names each option by value and title (OUI spec §7.3.8,
+   * `choices`), the assistant chooses without first asking for the definition, and an answer
+   * that names an option by its title is matched to its value (OUI spec §4.3). It may name
+   * fewer values than the enum has, its first.
    */
   'x-enum-titles'?: readonly string[];
   /**
