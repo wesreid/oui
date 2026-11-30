@@ -146,6 +146,8 @@ export {
   indexDiff,
   indexLine,
   indexText,
+  indexFit,
+  type IndexFitStep,
   LINE_SAYS_ALL,
   pageActions,
   pageFingerprint,

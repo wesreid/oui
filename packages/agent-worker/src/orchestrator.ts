@@ -112,6 +112,7 @@ import {
 import {
   ambiguousNameError,
   DEFAULT_INDEX_CHARS,
+  indexFit,
   indexText,
   LINE_SAYS_ALL,
   pageActions,
@@ -2217,7 +2218,8 @@ export async function runAgentTurn(
   // read from the cache, and when the page changes only it and what follows are
   // written again. A change during the turn reaches the model in the answer
   // that made it (ui-tools.ts `forModel`).
-  const pageIndexText = client && client.page.length > 0 ? indexText(client.page, config.ui?.maxIndexChars ?? DEFAULT_INDEX_CHARS) : null;
+  const pageIndexFit = client && client.page.length > 0 ? indexFit(client.page, config.ui?.maxIndexChars ?? DEFAULT_INDEX_CHARS) : null;
+  const pageIndexText = pageIndexFit?.text ?? null;
   type Instructions = { role: 'system'; content: string; providerOptions?: typeof cachePoint } | Array<{ role: 'system'; content: string; providerOptions?: typeof cachePoint }>;
   /**
    * What a step is told before the conversation, for the tools it offers: the
@@ -2812,6 +2814,8 @@ export async function runAgentTurn(
             indexChars: indexText(client.page, Infinity).length,
             pageStatesMoved,
             maxIndexChars: config.ui?.maxIndexChars ?? DEFAULT_INDEX_CHARS,
+            // How far the index was shortened to fit (`IndexFitStep`): `whole` or `inputs` loses nothing a line says.
+            ...(pageIndexFit ? { indexStep: pageIndexFit.step } : {}),
             // What the page sent with the message, and how it fitted: the wire's budget, then the model's.
             snapshotBytes: jsonBytes((input.context ?? {})[CLIENT_SNAPSHOT_KEY]),
             snapshotCuts: client.fit?.observations?.length ?? 0,

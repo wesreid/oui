@@ -27,6 +27,8 @@ export type JSONSchema = {
   maximum?: number;
   minLength?: number;
   maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
   pattern?: string;
   format?: string;
   additionalProperties?: boolean | JSONSchema;
@@ -233,6 +235,13 @@ export interface OUIActionIndexEntry {
   maxDurationMs?: number;
   /** What it takes, in one line (`summarizeInput`): "none", "value: number 0–100", "clipId, start?, +4 more". */
   input: string;
+  /**
+   * What it takes said whole (`summarizeInputWhole`), where `input` leaves some of it out or says
+   * it in outline: every property, a list by its length and items, an object by its fields, a
+   * choice by its first values, at most `INDEX_WHOLE_INPUT_CHARS` characters. Absent where
+   * `input` says it all.
+   */
+  inputWhole?: string;
   /**
    * The options of each choice it takes whose options have titles (`choiceOptions`), by the
    * input property, in one line each (`indexChoicesLine`): `a1 = Chorus · 0:19–0:38 | a2 = Bridge ·

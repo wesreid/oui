@@ -29,6 +29,8 @@ import {
   inputChoices,
   INDEX_CHOICE_OPTIONS,
   INDEX_CHOICE_TITLE_CHARS,
+  INDEX_WHOLE_INPUT_CHARS,
+  summarizeInputWhole,
 } from "../../src/spec/index-form.js";
 import { atPointer, fitObservations } from "../../src/spec/fit.js";
 import { fnv1a64, sortedJson, surfacesHash } from "../../src/spec/surfaces-hash.js";
@@ -1189,5 +1191,102 @@ describe("a choice whose options have titles (§7.3.8 `choices`)", () => {
     const renamed = indexEntry(action({ ...asEnum, "x-enum-titles": ["Verse · 0:00–0:20", ...SECTIONS.slice(1).map((o) => o.title)] }));
     expect(renamed.choices).not.toEqual(once.choices);
     expect(renamed.definitionHash).not.toBe(once.definitionHash);
+  });
+});
+
+describe("what an action takes, said whole (§7.3.8 `inputWhole`)", () => {
+  // Image Studio's lens blur, as studio-ui's build declares it: its line counted one property and said a list in outline.
+  const blur: JSONSchema = {
+    type: "object",
+    properties: {
+      depthLayerId: { type: "string" },
+      focus: { type: "number", minimum: 0, maximum: 1, "x-unit": "fraction" },
+      focusPoint: { type: "array", items: { type: "number", "x-unit": "px" }, minItems: 2, maxItems: 2 },
+      radius: { type: "number", minimum: 1, maximum: 200, "x-unit": "px" },
+      range: { type: "number", minimum: 0, maximum: 1, "x-unit": "fraction" },
+    },
+  };
+
+  it("says every property, a list by its length and items, a text by its name", () => {
+    expect(summarizeInput(blur)).toBe(
+      "depthLayerId?: string, focus?: number 0–1 fraction, focusPoint?: list of number px, radius?: number 1–200 px, +1 more",
+    );
+    expect(summarizeInputWhole(blur)).toBe(
+      "depthLayerId?, focus?: 0–1 fraction, focusPoint?: [px]×2, radius?: 1–200 px, range?: 0–1 fraction",
+    );
+    expect(indexEntry({ id: "lens_blur", description: "Blurs by depth.", input: blur }).inputWhole).toBe(summarizeInputWhole(blur));
+  });
+
+  it("says a list of objects by its fields, required first, and a choice by its first values, as the line does", () => {
+    const references: JSONSchema = {
+      type: "object",
+      required: ["prompt"],
+      properties: {
+        prompt: { type: "string" },
+        references: {
+          type: "array",
+          maxItems: 10,
+          items: {
+            type: "object",
+            required: ["from"],
+            properties: {
+              role: { type: "string", enum: ["character", "location", "style", "costume", "prop", "other"] },
+              from: { type: "string", enum: ["selection", "artboard", "library", "character"] },
+              artboard_id: { type: "string", "x-ref": ["document/artboards"] },
+            },
+          },
+        },
+      },
+    };
+    expect(summarizeInput(references)).toMatch(/^prompt: string, references\?: list of object/);
+    expect(summarizeInputWhole(references)).toBe(
+      "prompt, references?: [{from: selection|artboard|library|character; role?: character|location|style|costume|…(6); artboard_id?: row of document/artboards}]×≤10",
+    );
+  });
+
+  it("is absent where the line says it all, or where the whole would still count or cut something", () => {
+    expect(summarizeInputWhole({ type: "object", properties: { scale: { type: "integer", enum: [2, 4] }, model: { type: "string" } } })).toBeNull();
+    expect(summarizeInputWhole(undefined)).toBeNull();
+    expect(summarizeInputWhole({ oneOf: [{ type: "object" }, { type: "object" }] })).toBeNull();
+    // An object inside an object is counted, so the whole would still send the model to the definition.
+    const deep: JSONSchema = {
+      type: "object",
+      properties: { values: { type: "object", properties: { a: { type: "object", properties: { x: { type: "number" } } } } } },
+    };
+    expect(summarizeInput(deep)).toBe("values?: object(1)");
+    expect(summarizeInputWhole(deep)).toBeNull();
+    // A union it only counts, likewise.
+    expect(summarizeInputWhole({ type: "object", properties: { v: { type: "array", items: { oneOf: [{ type: "string" }, { type: "number" }] } } } })).toBeNull();
+  });
+
+  it("stays within its bound: a property too long to say whole is said as the line says it, then the rest is counted", () => {
+    const wide = (n: number): JSONSchema => ({
+      type: "object",
+      properties: Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [`property_with_a_long_name_${i}`, { type: "number", minimum: 0, maximum: 100, "x-unit": "%" }]),
+      ),
+    });
+    // Twelve properties fit whole.
+    expect(summarizeInputWhole(wide(8))!.length).toBeLessThanOrEqual(INDEX_WHOLE_INPUT_CHARS);
+    expect(summarizeInputWhole(wide(8))).not.toContain("more");
+    // Past the bound the whole would count what is left, so the line keeps `input`.
+    expect(summarizeInputWhole(wide(30))).toBeNull();
+    const longList: JSONSchema = {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`field_number_${i}`, { type: "string", enum: ["alpha_value", "beta_value", "gamma_value", "delta_value", "epsilon_value"] }])),
+          },
+        },
+        more: { type: "array", items: { type: "number" } },
+      },
+    };
+    const said = summarizeInputWhole(longList);
+    // The long list goes back to its outline ("list of object"), so nothing is said whole.
+    expect(said).toBeNull();
   });
 });

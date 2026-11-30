@@ -486,6 +486,139 @@ export function summarizeInput(schema: JSONSchema | undefined): string {
   return clip(line(parts, shown), INDEX_INPUT_CHARS);
 }
 
+/** The longest an entry's `inputWhole` is, in characters. */
+export const INDEX_WHOLE_INPUT_CHARS = 400;
+/** The most fields an object said whole in `inputWhole` names before "+N more". */
+export const INDEX_WHOLE_OBJECT_FIELDS = 8;
+
+/** How many items a list takes, as `inputWhole` says it after the brackets: `×2`, `×≤10`, `×≥1`, `×1–4`. */
+function listCount(schema: JSONSchema): string {
+  const min = schema.minItems;
+  const max = schema.maxItems;
+  if (min !== undefined && max !== undefined)
+    return min === max ? `×${min}` : `×${min}–${max}`;
+  if (max !== undefined) return `×≤${max}`;
+  return min !== undefined && min > 0 ? `×≥${min}` : "";
+}
+
+/** The most media types a file input names in `inputWhole` before it says how many there are. */
+const WHOLE_FILE_TYPES = 4;
+
+/**
+ * A value said whole, as `inputWhole` says it, as tersely as the line: a list as its item in brackets and how
+ * many (`[number px]×2`, `[{from; role?}]×≤10`), an object by its fields (one level: an object inside one is
+ * counted; a list's items are at its own level), a number with a range or unit by them alone (`0–1 fraction`),
+ * a file by its first media types; anything else (a choice by its first values) as the line says it
+ * (`valueSummary`). Measured on studio-ui's Image Studio (248 actions, 2026-11-30): saying lists as "list(3) of
+ * number", choices by eight values and every media type added 8,313 characters to a page 2,359 under its limit.
+ */
+function wholeValueSummary(schema: JSONSchema, depth: number): string {
+  const rows =
+    schema.type === "array"
+      ? (rowListOf(schema) ?? (schema.items ? rowListOf(schema.items) : null))
+      : rowListOf(schema);
+  if (rows) return valueSummary(schema);
+  if (schema.enum || constantMembers(schema)) return valueSummary(schema, true);
+  if (schema.type === "array" && schema.items)
+    return `[${wholeValueSummary(schema.items, depth)}]${listCount(schema)}`;
+  const fields = schema.properties ? Object.keys(schema.properties) : [];
+  if (typeOf(schema) === "object" && fields.length > 0) {
+    if (depth > 0) return `object(${fields.length})`;
+    const required = new Set(schema.required ?? []);
+    const ordered = [
+      ...fields.filter((n) => required.has(n)),
+      ...fields.filter((n) => !required.has(n)),
+    ];
+    const shown = ordered.slice(0, INDEX_WHOLE_OBJECT_FIELDS).map((n) => {
+      const value = wholeValueSummary(schema.properties![n], depth + 1);
+      const name = `${n}${required.has(n) ? "" : "?"}`;
+      return value === "string" ? name : `${name}: ${value}`;
+    });
+    const more = ordered.length - shown.length;
+    return `{${[...shown, ...(more > 0 ? [`+${more} more`] : [])].join("; ")}}`;
+  }
+  const file = typeOf(schema) === "string" ? attachmentInputOf(schema) : null;
+  if (file?.mediaTypes && file.mediaTypes.length > WHOLE_FILE_TYPES)
+    return `file(${file.mediaTypes.slice(0, WHOLE_FILE_TYPES).join("|")}|…(${file.mediaTypes.length}))`;
+  const said = valueSummary(schema, true);
+  // "number 0–1 fraction" is "0–1 fraction": a range or a unit says it is a number.
+  return /^number \S/.test(said) ? said.slice("number ".length) : said;
+}
+
+/**
+ * Whether a line of what an action takes says all of it but a long choice's other values: nothing past it
+ * ("+N more"), no object or list it does not open (`object`, `object(N)`, a bare `list`), no union it only
+ * counts ("one of N"), and not cut short ("…" at its end).
+ */
+function saysAll(line: string): boolean {
+  return (
+    !line.endsWith("…") &&
+    !/\+\d+ more|\bobject\(\d+\)|\bone of \d+\b|\b(list|object)(?=$|[,;}])/.test(
+      line,
+    )
+  );
+}
+
+/**
+ * What an action takes said whole, where its `input` line leaves some of it out or says it in
+ * outline (§7.3.8 `inputWhole`): every property, required ones first, a text by its name alone;
+ * a list by its length and its items, an object by its fields, a choice by its first
+ * `INDEX_CHOICE_OPTIONS` values. At most `INDEX_WHOLE_INPUT_CHARS` characters: a property too
+ * long to say whole is said as `input` says it, and what still does not fit is counted ("+N
+ * more"). Null where `input` already says it all: an action whose line showed `object`, `list`
+ * or "+N more" was described before it was run, by every model measured (2026-11-30, studio-api
+ * #814: a lens blur's focus point, a picture's references, a reference's role and section).
+ */
+export function summarizeInputWhole(
+  schema: JSONSchema | undefined,
+): string | null {
+  if (!schema || unionOf(schema)) return null;
+  const properties = schema.properties ?? {};
+  const names = Object.keys(properties);
+  if (names.length === 0) return null;
+  const input = summarizeInput(schema);
+  const required = new Set(schema.required ?? []);
+  const ordered = [
+    ...names.filter((n) => required.has(n)),
+    ...names.filter((n) => !required.has(n)),
+  ];
+  const said = (n: string, whole: boolean) => {
+    const value = whole
+      ? wholeValueSummary(properties[n], 0)
+      : valueSummary(properties[n], true);
+    const name = `${n}${required.has(n) ? "" : "?"}`;
+    return value === "string" ? name : `${name}: ${value}`;
+  };
+  const parts = ordered.map((n) => said(n, true));
+  const line = (shown: number) =>
+    [
+      ...parts.slice(0, shown),
+      ...(ordered.length > shown ? [`+${ordered.length - shown} more`] : []),
+    ].join(", ");
+  // The longest property first goes back to how `input` says it, then what does not fit is counted.
+  while (line(parts.length).length > INDEX_WHOLE_INPUT_CHARS) {
+    let longest = -1;
+    parts.forEach((part, i) => {
+      if (
+        part !== said(ordered[i], false) &&
+        (longest < 0 || part.length > parts[longest].length)
+      )
+        longest = i;
+    });
+    if (longest < 0) break;
+    parts[longest] = said(ordered[longest], false);
+  }
+  let shown = parts.length;
+  while (shown > 1 && line(shown).length > INDEX_WHOLE_INPUT_CHARS) shown--;
+  const whole = clip(line(shown), INDEX_WHOLE_INPUT_CHARS);
+  // Said whole only where the line leaves something out or in outline (what is past it, a list, an object,
+  // a choice's other values), and only where the whole says everything but a long choice's other values: a
+  // whole that still counts fields or shapes sends the model to the definition all the same, and on Vector
+  // Studio such lines were two thirds of what saying inputs whole added.
+  const outlined = /\+\d+ more|\blist\b|\bobject\b|…/.test(input);
+  return outlined && whole !== input && saysAll(whole) ? whole : null;
+}
+
 /** The longest lead-in before a quoted title that is still a lead-in ("Turn on or off", "Choose the face of"). */
 const TITLE_LEAD_IN_CHARS = 32;
 
@@ -547,6 +680,7 @@ export function definitionHash(action: OUIAction): string {
 /** An action's index entry (§7.3.8). */
 export function indexEntry(action: OUIAction): OUIActionIndexEntry {
   const choices = inputChoices(action.input);
+  const inputWhole = summarizeInputWhole(action.input);
   return {
     id: action.id,
     ...(action.title ? { title: action.title } : {}),
@@ -563,6 +697,7 @@ export function indexEntry(action: OUIAction): OUIActionIndexEntry {
       ? { maxDurationMs: action.polling.maxDurationMs }
       : {}),
     input: summarizeInput(action.input),
+    ...(inputWhole ? { inputWhole } : {}),
     ...(choices ? { choices } : {}),
     definitionHash: definitionHash(action),
   };

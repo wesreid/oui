@@ -29,6 +29,7 @@ import {
   sharedListStart,
   withChoices,
   isSurfaceIndex,
+  indexFit,
   type HeldDefinitions,
   type PageSurface,
 } from '../ui/page-index.js';
@@ -584,5 +585,109 @@ describe('a choice whose options have titles, said on its line', () => {
     expect(plain).toContain(' (value: a0|a1|a2|a3|…(5), keep?: boolean)\n');
     expect(plain).not.toContain('listed by id only');
     expect(indexText([many], plain.length - 1)).toContain('listed by id only');
+  });
+});
+
+describe('what an action takes said whole, on its line', () => {
+  // Vector Studio's generate-picture, as studio-ui's build declares it (studio-api #814's page).
+  const vector: OUISurface = {
+    id: 'room:vector-studio',
+    name: 'Vector Studio',
+    description: 'A graphic',
+    actions: [
+      {
+        id: 'vector_studio_generate_picture',
+        description: 'Makes a picture from a prompt.',
+        input: {
+          type: 'object',
+          required: ['prompt'],
+          properties: {
+            prompt: { type: 'string' },
+            artboard_id: { type: 'string', 'x-ref': ['document/artboards'] },
+            place: { type: 'boolean' },
+            references: {
+              type: 'array',
+              maxItems: 10,
+              items: {
+                type: 'object',
+                required: ['from'],
+                properties: {
+                  from: { type: 'string', enum: ['selection', 'artboard', 'library', 'character'] },
+                  artboard_id: { type: 'string', 'x-ref': ['document/artboards'] },
+                },
+              },
+            },
+            seed: { type: 'integer', minimum: 0 },
+            shape: { type: 'string', enum: ['artboard', 'square', 'landscape', 'portrait'] },
+          },
+        },
+      },
+    ],
+  };
+  const entry = surfaceIndex(vector).index[0];
+
+  it('gives the whole in place of the outline, and the outline when the index must be shorter', () => {
+    expect(indexLine(entry)).toBe(
+      '- vector_studio_generate_picture: Makes a picture from a prompt. (prompt, artboard_id?: row of document/artboards, place?: boolean, ' +
+        'references?: [{from: selection|artboard|library|character; artboard_id?: row of document/artboards}]×≤10, seed?: integer ≥0, ' +
+        'shape?: artboard|square|landscape|portrait)',
+    );
+    expect(indexLine(entry, '', '', '', true, false)).toBe(
+      '- vector_studio_generate_picture: Makes a picture from a prompt. (prompt, artboard_id?: row of document/artboards, place?: boolean, references?: list, +2 more)',
+    );
+    // A list named inside an object's braces is still a list the line names.
+    expect(rowListsOf(entry.inputWhole!)).toEqual(['document/artboards']);
+  });
+
+  it('refuses an index whose whole input is not text', () => {
+    expect(isSurfaceIndex({ ...surfaceIndex(vector), index: [{ ...entry, inputWhole: 3 }] })).toBe(false);
+  });
+
+  it('is said in outline first to fit, the lines that save most first, before any description is left out', () => {
+    const many: PageSurface = {
+      ...pageFromIndex([surfaceIndex(vector)])[0],
+      index: Array.from({ length: 30 }, (_, i) => ({ ...entry, id: `picture_${i}` })),
+    };
+    const whole = indexFit([many], Infinity);
+    expect(whole.step).toBe('whole');
+    expect(whole.text).toContain('[{from:');
+    // Just over: one line in outline, every description kept.
+    const one = indexFit([many], whole.text.length - 1);
+    expect(one.step).toBe('inputs');
+    expect(one.text.split('[{from:').length - 1).toBe(29);
+    expect(one.text).not.toContain(COMPACT_LINES_NOTE);
+    // The least before a description goes: every line in outline, as `whole: false` gives it.
+    const floor = indexText([many], Infinity, { whole: false });
+    expect(floor).not.toContain('[{from:');
+    expect(floor).toContain('references?: list, +2 more)');
+    // (A surface is counted with the blank line that parts it from the next.)
+    expect(indexFit([many], floor.length + 2)).toEqual({ text: floor, step: 'inputs' });
+    const compact = indexFit([many], floor.length + 1);
+    expect(compact.step).toBe('compact');
+    expect(compact.text).toContain(COMPACT_LINES_NOTE);
+    expect(indexFit([many], 100).step).toBe('ids');
+  });
+
+  it('calls only the line’s own list "row", and names any other list its whole names', () => {
+    const own: OUISurface = {
+      id: 'page:Clips',
+      name: 'Clips',
+      description: 'Clips',
+      actions: Array.from({ length: 12 }, (_, i) => ({
+        id: `clips_row_${i}`,
+        description: 'Does it.',
+        input: {
+          type: 'object',
+          required: ['item'],
+          properties: {
+            item: { type: 'string', 'x-row-of': `state/lists/clips.row.${i}` },
+            targets: { type: 'array', items: { type: 'object', properties: { clip: { type: 'string', 'x-ref': ['document/clips'] } } } },
+          },
+        },
+      })),
+    };
+    const text = indexText(pageFromIndex([surfaceIndex(own)]), Infinity);
+    expect(text).toContain(ownRowNote('state/lists/clips.row.'));
+    expect(text).toContain('(item: row, targets?: [{clip?: row of document/clips}])');
   });
 });

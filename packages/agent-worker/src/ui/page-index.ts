@@ -44,6 +44,7 @@ function isIndexEntry(value: unknown): value is OUIActionIndexEntry {
     typeof value.description === 'string' &&
     typeof value.input === 'string' &&
     typeof value.definitionHash === 'string' &&
+    (value.inputWhole === undefined || typeof value.inputWhole === 'string') &&
     (value.choices === undefined || (isRecord(value.choices) && Object.values(value.choices).every((line) => typeof line === 'string')))
   );
 }
@@ -154,7 +155,7 @@ export function shortInput(input: string): string {
 }
 
 /** Where an entry's input names the list a row it takes comes from: `row of <list>`, `rows of <a>|<b>`. */
-const ROW_LIST = /\b(rows? of )([^,;()\s]+)/g;
+const ROW_LIST = /\b(rows? of )([^,;(){}\s]+)/g;
 
 /** The lists an entry's input names rows of (oui-spec `summarizeInput`: `x-row-of`, `x-ref`), each once. */
 export function rowListsOf(input: string): string[] {
@@ -290,9 +291,13 @@ export function withChoices(input: string, choices: OUIActionIndexEntry['choices
  * in brackets what it takes and what calling it involves. An index is hundreds
  * of these. No brackets: it takes nothing. A surface that says once, in its
  * heading, the start its action ids or its lines' lists share gives each line
- * the rest (`sharedPrefix`, `listStart`). A choice with titled options is said
- * by them (`withChoices`) unless `withOptions` is false, as an index over its
- * budget says it before it lists a surface by id only.
+ * the rest (`sharedPrefix`, `listStart`). What it takes is said whole where the
+ * entry carries it (`inputWhole`: every property, a list's items, an object's
+ * fields), and a choice with titled options by them (`withChoices`), unless
+ * `withOptions` is false, as an index over its budget says it before it lists
+ * a surface by id only: then as `input` says it in outline. An index over its
+ * budget says it in outline first of all (`withWhole` false), before anything
+ * else is left out.
  */
 export function indexLine(
   entry: OUIActionIndexEntry,
@@ -301,13 +306,17 @@ export function indexLine(
   ownStart = '',
   withDescription = true,
   withOptions = true,
+  withWhole = withOptions,
 ): string {
-  const input = withOptions ? withChoices(shortInput(entry.input), entry.choices) : shortInput(entry.input);
+  const takes = withWhole && entry.inputWhole ? entry.inputWhole : shortInput(entry.input);
+  const input = withOptions ? withChoices(takes, entry.choices) : takes;
+  const own = ownListOf(entry, sharedPrefix, ownStart) ? asToolName(ownStart) + entry.id.slice(sharedPrefix.length) : null;
   const notes = [
     entry.input === 'none'
       ? ''
-      : ownListOf(entry, sharedPrefix, ownStart)
-        ? input.replace(ROW_LIST, OWN_ROW)
+      : own
+        ? // Only the line's own list is "row": a list a field of what it takes names stays named.
+          withoutListStart(input.replace(ROW_LIST, (said: string, of: string, list: string) => (of === 'row of ' && asToolName(list) === own ? OWN_ROW : said)), listStart)
         : withoutListStart(input, listStart),
     entry.effect === 'view' ? 'reads' : '',
     entry.effect === 'transaction' || entry.confirm ? 'needs approval' : '',
@@ -332,7 +341,7 @@ export const COMPACT_LINES_NOTE = 'its lines give each action’s name and what 
  * everything it takes" left that to judgment, and Haiku described lines that said everything.
  */
 export const LINE_SAYS_ALL =
-  'An index line says everything its action takes unless it shows "object", "list", "one of N" or "+N more", or its surface lists the action by id only';
+  'An index line says everything its action takes unless it shows "object" or "list" with nothing after it, "object(N)", "one of N" or "+N more", or its surface lists the action by id only';
 
 /** The longest the page's index is in the model's context, in characters, before surfaces are listed by id only. */
 export const DEFAULT_INDEX_CHARS = 60_000;
@@ -415,6 +424,12 @@ export interface IndexTextOptions {
    * on its own, away from its heading (what an answer says the page now offers).
    */
   foldSharedPrefix?: boolean;
+  /**
+   * Give each line what it takes whole where its entry carries it (`inputWhole`). Default true. False gives
+   * every line in outline: the least the index is before anything a line says is left out, which a product's
+   * check of a page against the limit holds to it (an index over the limit says inputs in outline first).
+   */
+  whole?: boolean;
 }
 
 /**
@@ -429,58 +444,96 @@ export interface IndexTextOptions {
  * longest.
  */
 export function indexText(page: readonly PageSurface[], maxChars: number = DEFAULT_INDEX_CHARS, options: IndexTextOptions = {}): string {
+  return indexFit(page, maxChars, options).text;
+}
+
+/**
+ * How far an index had to be shortened to fit, step by step, in the order `indexText` takes them:
+ * - `whole`: every line as it is;
+ * - `inputs`: some lines say what they take in outline (`input`) instead of whole (`inputWhole`), those that
+ *   save most first; nothing a line says an action does or takes is lost but what its definition repeats;
+ * - `compact`: some surfaces' lines leave out what each action does;
+ * - `choices`: some surfaces' choices are said by their values alone;
+ * - `ids`: some surfaces are listed by their action ids only.
+ * A product's check of its pages against the limit holds them to `whole` or `inputs`.
+ */
+export type IndexFitStep = 'whole' | 'inputs' | 'compact' | 'choices' | 'ids';
+
+/** The page's index as `indexText` gives it, and how far it was shortened to fit (`IndexFitStep`). */
+export function indexFit(
+  page: readonly PageSurface[],
+  maxChars: number = DEFAULT_INDEX_CHARS,
+  options: IndexTextOptions = {},
+): { text: string; step: IndexFitStep } {
   const fold = options.foldSharedPrefix ?? true;
   const folded = fold ? foldedPrefixes(page) : new Map<string, string>();
   const full = page.map((s) => {
     const prefix = fold ? (folded.get(s.id) ?? '') : '';
     const ownStart = fold ? ownListStart(s, prefix) : '';
     const listStart = fold ? foldedListStart(s, prefix, ownStart) : '';
-    return {
-      surface: s,
-      prefix,
-      text: [
-        surfaceHeading(s, prefix, listStart, ownStart),
-        ...s.index.map((a) => indexLine(a, prefix, listStart, ownStart)),
-      ].join('\n'),
-    };
+    const outlined = new Set<number>(options.whole === false ? s.index.map((_, i) => i) : []);
+    return { surface: s, prefix, ownStart, listStart, outlined, text: '' };
   });
+  /** A surface's text: compact, or with its choices said by their values, or each line whole but those outlined. */
+  const textOf = (entry: (typeof full)[number], how: 'full' | 'compact' | 'plain' = 'full'): string =>
+    [
+      surfaceHeading(entry.surface, entry.prefix, entry.listStart, entry.ownStart, how !== 'full'),
+      ...entry.surface.index.map((a, i) =>
+        indexLine(a, entry.prefix, entry.listStart, entry.ownStart, how === 'full', how !== 'plain', how === 'full' && !entry.outlined.has(i)),
+      ),
+    ].join('\n');
+  for (const entry of full) entry.text = textOf(entry);
   let total = full.reduce((n, s) => n + s.text.length + 2, 0);
-  if (total <= maxChars) return full.map((s) => s.text).join('\n\n');
+  const joined = () => full.map((s) => s.text).join('\n\n');
+  if (total <= maxChars) return { text: joined(), step: 'whole' };
+
+  // First, lines say what they take in outline where they said it whole, the lines that save most first,
+  // across the page: a room's catalog said whole can be thousands of characters (Image Studio's 248 actions,
+  // 2026-11-30), none of it may cost a line what it does, and a short whole (a lens blur's focus point) is
+  // what spares a describe.
+  const savings = full.flatMap((entry) =>
+    entry.surface.index.flatMap((a, i) => {
+      if (!a.inputWhole || entry.outlined.has(i)) return [];
+      const saved =
+        indexLine(a, entry.prefix, entry.listStart, entry.ownStart).length -
+        indexLine(a, entry.prefix, entry.listStart, entry.ownStart, true, true, false).length;
+      return saved > 0 ? [{ entry, i, saved }] : [];
+    }),
+  );
+  savings.sort((x, y) => y.saved - x.saved);
+  for (const { entry, i, saved } of savings) {
+    if (total <= maxChars) break;
+    entry.outlined.add(i);
+    total -= saved;
+  }
+  for (const entry of full) if (entry.outlined.size) entry.text = textOf(entry);
+  if (total <= maxChars) return { text: joined(), step: 'inputs' };
+
   const shortestFirst = full
     .map((entry, at) => ({ entry, at }))
     .sort((a, b) => surfaceRank(b.entry.surface.id, undefined) - surfaceRank(a.entry.surface.id, undefined) || a.at - b.at);
-  // First each surface's lines lose what they say an action does, and keep its name and what it takes: a line
+  const shorten = (when: (s: PageSurface) => boolean, how: 'compact' | 'plain'): boolean => {
+    let changed = false;
+    for (const { entry } of shortestFirst) {
+      if (total <= maxChars) break;
+      if (!when(entry.surface)) continue;
+      const text = textOf(entry, how);
+      if (text.length >= entry.text.length) continue;
+      total += text.length - entry.text.length;
+      entry.text = text;
+      changed = true;
+    }
+    return changed;
+  };
+  // Then each surface's lines lose what they say an action does, and keep its name and what it takes: a line
   // that says what it takes is acted on without a describe, which an id alone never is (measured 2026-11-28, the
   // Storyboard with every section open, 2026-11-28). Only then are surfaces listed by id only.
-  for (const { entry } of shortestFirst) {
-    if (total <= maxChars) break;
-    const s = entry.surface;
-    const ownStart = fold ? ownListStart(s, entry.prefix) : '';
-    const listStart = fold ? foldedListStart(s, entry.prefix, ownStart) : '';
-    const compact = [
-      surfaceHeading(s, entry.prefix, listStart, ownStart, true),
-      ...s.index.map((a) => indexLine(a, entry.prefix, listStart, ownStart, false)),
-    ].join('\n');
-    if (compact.length >= entry.text.length) continue;
-    total += compact.length - entry.text.length;
-    entry.text = compact;
-  }
-  // Then their choices are said by their values alone (`withChoices`): a line that says what it takes
-  // still runs without a describe where the values say enough, and an id alone never does.
-  for (const { entry } of shortestFirst) {
-    if (total <= maxChars) break;
-    const s = entry.surface;
-    if (!s.index.some((a) => a.choices)) continue;
-    const ownStart = fold ? ownListStart(s, entry.prefix) : '';
-    const listStart = fold ? foldedListStart(s, entry.prefix, ownStart) : '';
-    const plain = [
-      surfaceHeading(s, entry.prefix, listStart, ownStart, true),
-      ...s.index.map((a) => indexLine(a, entry.prefix, listStart, ownStart, false, false)),
-    ].join('\n');
-    if (plain.length >= entry.text.length) continue;
-    total += plain.length - entry.text.length;
-    entry.text = plain;
-  }
+  let step: IndexFitStep = shorten(() => true, 'compact') ? 'compact' : 'inputs';
+  if (total <= maxChars) return { text: joined(), step };
+  // Then their choices are said by their values alone (`withChoices`): a line that says what it takes still runs
+  // without a describe where that says enough, and an id alone never does.
+  if (shorten((s) => s.index.some((a) => a.choices), 'plain')) step = 'choices';
+  if (total <= maxChars) return { text: joined(), step };
   for (const { entry } of shortestFirst) {
     if (total <= maxChars) break;
     const s = entry.surface;
@@ -491,7 +544,7 @@ export function indexText(page: readonly PageSurface[], maxChars: number = DEFAU
     total += short.length - entry.text.length;
     entry.text = short;
   }
-  return full.map((s) => s.text).join('\n\n');
+  return { text: joined(), step: 'ids' };
 }
 
 /** What a name the model gave stands for on the page: one action's id, several it could mean, or none. */
