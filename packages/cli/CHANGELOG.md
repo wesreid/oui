@@ -1,5 +1,11 @@
 # @ouispec/cli
 
+## 0.29.1
+
+### Patch Changes
+
+- A host that draws several rooms offers every one of them. When a package names the same host in several room catalogs (a studio with an editor room and a room of its own for its script), the page that mounts the host gets every room those catalogs declare. Before, only the first catalog naming the host was offered, so the others' actions never reached the manifest or the model.
+
 ## 0.29.0
 
 ### Minor Changes
