@@ -222,6 +222,8 @@ The `input` field MUST be a valid JSON Schema object. The top-level schema SHOUL
 - The schema MUST be self-contained (no external `$ref` references in manifest form)
 - Default values SHOULD be specified where applicable
 
+**Choices answered by name.** A choice is an `enum`, or a union of constants (`oneOf: [{ const, title }]`). An `enum` MAY carry `x-enum-titles`: the titles of its values, in its order, all of them or its first. An agent reads a choice by the titles a page shows and often answers with the title it read, or with a value in another case. Before an answer to a choice is refused, the agent runtime and the client SHOULD match it to an option: its value exactly; else, ignoring case and the spacing around and between words, an option's value; else an option's title. One option matched: the answer is that option's value. Several matched: the answer is refused, naming them, and never guessed.
+
 **Example:**
 
 ```json
@@ -833,7 +835,7 @@ interface OUIActionIndexEntry {
   each title at most 32 characters (a longer one ends in `…`), parted by `|`,
   then `+N more`, with `null | ` first when the choice may be left empty. The
   titles come from a union of titled constants (`oneOf: [{ const, title }]`) or
-  from an `enum`'s `x-enum-titles` (the titles of its first values, in order);
+  from an `enum`'s `x-enum-titles` (the titles of its values, in order);
   a list of choices gives its items'. A choice whose options a page gives at
   run time (a song's sections, a document's clips) has values that name nothing
   a person says, so without its titles an agent asks for the definition before

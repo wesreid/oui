@@ -1,6 +1,6 @@
 # @ouispec/bindings
 
-## 0.27.2
+## 0.28.1
 
 ### Patch Changes
 
@@ -12,6 +12,24 @@
   - the largest entry without `inputWhole` is 456 bytes;
   - the largest surface index is room:storyboard at 123,855 of 131,072 bytes (122,712 without the whole inputs);
   - room:image-studio is 78,624 → 92,965 bytes.
+
+## 0.28.0
+
+### Minor Changes
+
+- An answer to a choice may name an option by its title, or give its value in another case (OUI spec §4.3, "Choices answered by name"). "Hindi" chooses `hi`. A name several options share is refused, naming them, and never guessed.
+
+  - `oui-spec`: `matchChoice`, `choiceValues` and `ambiguousChoiceText`. The spec says how an answer is matched.
+  - `@ouispec/agent-worker`: a tool call's choice answers are matched to their options before the call is refused for its input (`namedChoices`). `ui_describe` lists each option of a long choice with its name, and takes `find`: words that search a choice's options by value or name, so an option past the first twenty is found without listing hundreds.
+  - `@ouispec/bindings`: a choice's schema carries every option's title (`x-enum-titles`), not the first twenty. The page state still leaves them out. A control's action matches a named answer against its live options. An answer no option has is refused with the options closest to it, and a choice's "and N more" says they may be chosen by name.
+  - `@ouispec/contract`: `x-enum-titles` describes the titles of an enum's values (all of them, or the first).
+
+### Patch Changes
+
+- Updated dependencies
+  - oui-spec@0.20.0
+  - @ouispec/contract@0.28.0
+  - @ouispec/agent-events@0.53.0
 
 ## 0.27.1
 

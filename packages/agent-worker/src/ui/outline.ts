@@ -181,6 +181,53 @@ function propertyLine(name: string, schema: Schema, required: boolean, path: str
   return `- ${name}${required ? ' (required)' : ''}: ${typeLine(schema)}${annotations(schema)}${description}${more}`;
 }
 
+/** The title of an enumeration's `i`th value (`x-enum-titles`), when it says something its value does not. */
+function titleAt(schema: Schema, i: number): string | undefined {
+  const titles = schema['x-enum-titles'];
+  const title = Array.isArray(titles) ? titles[i] : undefined;
+  return typeof title === 'string' && title !== String(schema.enum && (schema.enum as unknown[])[i]) ? title : undefined;
+}
+
+/** One value of an enumeration as an outline lists it: the value, and its name when it has one. */
+const valueLine = (value: unknown, title: string | undefined): string =>
+  `- ${JSON.stringify(value)}${title ? ` — ${clip(title, LINE_DESCRIPTION_CHARS)}` : ''}`;
+
+/** The choice `find` searches: the schema itself, else its one property that is a choice. */
+function searchedChoice(schema: Schema, path: string): { schema: Schema; path: string } | null {
+  if (Array.isArray(schema.enum)) return { schema, path };
+  if (isSchema(schema.items) && Array.isArray(schema.items.enum)) return { schema: schema.items, path: join(path, '[]') };
+  const choices = Object.entries(propertiesOf(schema)).flatMap(([name, property]) =>
+    Array.isArray(property.enum) ? [{ schema: property, path: join(path, name) }] : [],
+  );
+  return choices.length === 1 ? choices[0] : null;
+}
+
+/**
+ * The options of a choice whose value or name holds every word of `find`, ignoring case: how an
+ * assistant finds the option it wants among hundreds (a language among 646) that no page lists.
+ */
+function foundOptions(schema: Schema, path: string, find: string): SchemaView | { error: string } {
+  const choice = searchedChoice(schema, path);
+  if (!choice) {
+    return { error: `${path ? `"${path}"` : 'The input'} is no choice to find options in: open the choice with its path, then find.` };
+  }
+  const words = find.toLocaleLowerCase('en').split(/\s+/).filter(Boolean);
+  const values = choice.schema.enum as unknown[];
+  const rows = values.flatMap((value, i) => {
+    if (value === null) return [];
+    const title = titleAt(choice.schema, i);
+    const text = `${String(value)} ${title ?? ''}`.toLocaleLowerCase('en');
+    return words.every((w) => text.includes(w)) ? [valueLine(value, title)] : [];
+  });
+  const shown = rows.slice(0, OUTLINE_ROWS);
+  const where = choice.path ? `"${choice.path}"` : 'The choice';
+  const head =
+    rows.length === 0
+      ? `${where} has no option whose value or name holds "${find}" (${values.length} options).`
+      : `${where}: ${rows.length} of its ${values.length} options hold "${find}"${rows.length > shown.length ? `; the first ${shown.length}` : ''}. Choose one by its value or its name:`;
+  return { text: [head, ...shown].join('\n'), whole: false };
+}
+
 /** A schema's outline in two parts: what it is, and its rows (properties, a union's members, or an enumeration's values), a line each. */
 function outlineOf(schema: Schema, path: string): { head: string[]; rows: string[]; what: string } {
   const longEnum = longEnumOf(schema);
@@ -222,7 +269,7 @@ function outlineOf(schema: Schema, path: string): { head: string[]; rows: string
     };
   }
   if (longEnum) {
-    return { head: [head, 'Values:'], rows: longEnum.map((value) => `- ${JSON.stringify(value)}`), what: 'values' };
+    return { head: [head, 'Values:'], rows: longEnum.map((value, i) => valueLine(value, titleAt(schema, i))), what: 'values' };
   }
   if (isSchema(schema.items) && opens(schema.items)) {
     return { head: [head, `Each item (open with path "${join(path, '[]')}"): ${typeLine(schema.items)}`], rows: [], what: 'rows' };
@@ -250,12 +297,13 @@ export interface SchemaView {
  */
 export function describeSchema(
   schema: Record<string, unknown> | undefined,
-  options: { path?: string; maxChars?: number; from?: number } = {},
+  options: { path?: string; maxChars?: number; from?: number; find?: string } = {},
 ): SchemaView | { error: string } {
   const path = options.path ?? '';
   const maxChars = options.maxChars ?? WHOLE_SCHEMA_CHARS;
   const found = schemaAt(schema ?? { type: 'object', properties: {} }, path);
   if ('error' in found) return found;
+  if (options.find?.trim()) return foundOptions(found.schema, path, options.find.trim());
   const from = Math.max(1, Math.floor(options.from ?? 1));
   const json = JSON.stringify(found.schema);
   if (from === 1 && json.length <= (path ? Math.max(maxChars, WHOLE_PART_CHARS) : maxChars)) return { text: json, whole: true };

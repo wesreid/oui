@@ -205,6 +205,96 @@ export function choiceOptions(schema: JSONSchema): ChoiceOption[] | null {
   return titled ? options : null;
 }
 
+/**
+ * Every option of a choice, its value and its title where it has one: a union of constants, or an
+ * `enum` (with `x-enum-titles`, the titles of its values in order, when it has them). Unlike
+ * {@link choiceOptions}, options whose titles are only their values are kept: what an answer may
+ * name. Null for a schema that is no choice.
+ */
+export function choiceValues(schema: JSONSchema): ChoiceOption[] | null {
+  const constants = constantMembers(schema);
+  if (constants)
+    return constants.map((m) => ({
+      value: constantOf(m) as ChoiceOption["value"],
+      ...(typeof m.title === "string" ? { title: m.title } : {}),
+    }));
+  if (!Array.isArray(schema.enum)) return null;
+  const titles = Array.isArray(schema["x-enum-titles"])
+    ? schema["x-enum-titles"]
+    : [];
+  return schema.enum.flatMap((value, i) => {
+    if (value === null || (typeof value === "object" && value !== null))
+      return [];
+    const title = titles[i];
+    return [
+      {
+        value: value as ChoiceOption["value"],
+        ...(typeof title === "string" ? { title } : {}),
+      },
+    ];
+  });
+}
+
+/** How an answer names one of a choice's options. */
+export type ChoiceMatch =
+  /** The option it names: its own value, which the answer is to be replaced by. */
+  | { value: ChoiceOption["value"] }
+  /** It names several, ignoring case: which, so the asker can say one. */
+  | { ambiguous: ChoiceOption[] };
+
+/** A name as it is compared: its letters' case, the spaces around and between its words aside. */
+const comparable = (text: string): string =>
+  text.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+
+/**
+ * The option of a choice an answer names (OUI spec §4.3, choices answered by name): its value exactly; else, ignoring case
+ * and spacing, its value, else its title. An assistant reads a choice by the titles a page shows
+ * and writes what it read, so "Hindi" chooses `hi` and "liftoff: end card" chooses "Liftoff: End
+ * card". A name several options share, ignoring case, is ambiguous; one no option has is null, and
+ * the answer is checked as it was given.
+ */
+export function matchChoice(
+  options: readonly ChoiceOption[],
+  answer: unknown,
+): ChoiceMatch | null {
+  if (options.some((o) => Object.is(o.value, answer)))
+    return { value: answer as ChoiceOption["value"] };
+  if (typeof answer !== "string" || answer.trim() === "") return null;
+  const said = comparable(answer);
+  const distinct = (found: readonly ChoiceOption[]): ChoiceOption[] => {
+    const seen = new Set<unknown>();
+    return found.filter((o) =>
+      seen.has(o.value) ? false : (seen.add(o.value), true),
+    );
+  };
+  const byValue = distinct(
+    options.filter(
+      (o) => typeof o.value === "string" && comparable(o.value) === said,
+    ),
+  );
+  const found =
+    byValue.length > 0
+      ? byValue
+      : distinct(
+          options.filter(
+            (o) => o.title !== undefined && comparable(o.title) === said,
+          ),
+        );
+  if (found.length === 1) return { value: found[0].value };
+  return found.length > 1 ? { ambiguous: found } : null;
+}
+
+/** An ambiguous answer's options, as a refusal lists them: `hi = Hindi; HI = Hiligaynon`. */
+export function ambiguousChoiceText(options: readonly ChoiceOption[]): string {
+  return options
+    .map((o) =>
+      o.title && o.title !== String(o.value)
+        ? `${String(o.value)} = ${o.title}`
+        : String(o.value),
+    )
+    .join("; ");
+}
+
 /** Whether a choice may also be left empty: `null` among its values or its types, or a `null` member. */
 function allowsNull(schema: JSONSchema): boolean {
   const types = Array.isArray(schema.type) ? schema.type : [schema.type];
