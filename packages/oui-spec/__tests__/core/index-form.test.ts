@@ -24,6 +24,11 @@ import {
   INDEX_INPUT_CHARS,
   OUI_RUNTIME_SURFACE,
   sharedIdPrefix,
+  choiceOptions,
+  indexChoicesLine,
+  inputChoices,
+  INDEX_CHOICE_OPTIONS,
+  INDEX_CHOICE_TITLE_CHARS,
 } from "../../src/spec/index-form.js";
 import { atPointer, fitObservations } from "../../src/spec/fit.js";
 import { fnv1a64, sortedJson, surfacesHash } from "../../src/spec/surfaces-hash.js";
@@ -1106,5 +1111,83 @@ describe("the start a surface's whole catalog's ids share", () => {
     expect(surfaceIndex(none.toManifest())).toHaveProperty("idPrefix", "");
     const silent = defineSurface({ id: "u", name: "U", description: "u", actions: [{ ...action, handler: async () => ({ success: true }) }] });
     expect(surfaceIndex(silent.toManifest())).not.toHaveProperty("idPrefix");
+  });
+});
+
+describe("a choice whose options have titles (§7.3.8 `choices`)", () => {
+  // Music Studio's Section choice, its options the clip's sections as the analysis found them.
+  const SECTIONS = [
+    { value: "a0", title: "Verse · 0:00–0:19" },
+    { value: "a1", title: "Chorus · 0:19–0:38" },
+    { value: "a2", title: "Bridge · 0:38–0:57" },
+  ];
+  const asEnum: JSONSchema = {
+    type: "string",
+    enum: SECTIONS.map((o) => o.value),
+    "x-enum-titles": SECTIONS.map((o) => o.title),
+  };
+  const asConstants: JSONSchema = {
+    type: "string",
+    oneOf: SECTIONS.map((o) => ({ const: o.value, title: o.title })),
+  };
+  const action = (value: JSONSchema): OUIAction => ({
+    id: "daw_generate_section",
+    description: "Put the range over one of the clip's sections.",
+    input: { type: "object", properties: { value }, required: ["value"] },
+  });
+
+  it("takes its options from an enum's titles or from a union of titled constants, alike", () => {
+    expect(choiceOptions(asEnum)).toEqual(SECTIONS);
+    expect(choiceOptions(asConstants)).toEqual(SECTIONS);
+    const line = "a0 = Verse · 0:00–0:19 | a1 = Chorus · 0:19–0:38 | a2 = Bridge · 0:38–0:57";
+    expect(indexEntry(action(asEnum)).choices).toEqual({ value: line });
+    expect(indexEntry(action(asConstants)).choices).toEqual({ value: line });
+    // A list of choices gives its items'.
+    expect(inputChoices({ type: "object", properties: { tags: { type: "array", items: asEnum } } })).toEqual({ tags: line });
+  });
+
+  it("says a union of constants by its values, as an enum is, never as a count", () => {
+    expect(summarizeInput(action(asConstants).input)).toBe("value: a0|a1|a2");
+    expect(
+      summarizeInput({ type: "object", properties: { v: { anyOf: [...asConstants.oneOf!, { type: "null" }] } } }),
+    ).toBe("v?: null|a0|a1|a2");
+    expect(choiceOptions({ anyOf: [...asConstants.oneOf!, { type: "null" }] })).toEqual(SECTIONS);
+    expect(inputChoices({ type: "object", properties: { v: { anyOf: [...asConstants.oneOf!, { type: "null" }] } } })).toEqual({
+      v: "null | a0 = Verse · 0:00–0:19 | a1 = Chorus · 0:19–0:38 | a2 = Bridge · 0:38–0:57",
+    });
+  });
+
+  it("carries none where no title says more than its value, or the schema is no choice", () => {
+    expect(indexEntry(action({ type: "string", enum: ["bar", "beat"] })).choices).toBeUndefined();
+    expect(indexEntry(action({ type: "string", enum: ["bar", "beat"], "x-enum-titles": ["bar", "beat"] })).choices).toBeUndefined();
+    expect(indexEntry(action({ type: "string", oneOf: [{ const: "a" }, { const: "b" }] })).choices).toBeUndefined();
+    expect(indexEntry(action({ type: "string" })).choices).toBeUndefined();
+    expect(choiceOptions({ oneOf: [{ type: "string" }, { type: "number" }] })).toBeNull();
+    expect(indexEntry({ id: "x", description: "x." }).choices).toBeUndefined();
+  });
+
+  it("names the first options, each title within its limit, then how many more", () => {
+    const options = Array.from({ length: 12 }, (_, i) => ({
+      value: `s${i}`,
+      title: i === 1 ? "The long instrumental opening before the first verse" : `Part ${i}`,
+    }));
+    const said = indexChoicesLine(options).split(" | ");
+    expect(said).toHaveLength(INDEX_CHOICE_OPTIONS + 1);
+    expect(said.at(-1)).toBe(`+${12 - INDEX_CHOICE_OPTIONS} more`);
+    const title = said[1].slice("s1 = ".length);
+    expect(title).toHaveLength(INDEX_CHOICE_TITLE_CHARS);
+    expect(title.endsWith("…")).toBe(true);
+    // A title that is its value is said once; an enum's values past its titles are said by value.
+    expect(
+      inputChoices({ type: "object", properties: { v: { enum: ["a", "b", "c"], "x-enum-titles": ["A one"] } } }),
+    ).toEqual({ v: "a = A one | b | c" });
+  });
+
+  it("is part of the definition, so the entry changes only when the options do", () => {
+    const once = indexEntry(action(asEnum));
+    expect(indexEntry(action(asEnum))).toEqual(once);
+    const renamed = indexEntry(action({ ...asEnum, "x-enum-titles": ["Verse · 0:00–0:20", ...SECTIONS.slice(1).map((o) => o.title)] }));
+    expect(renamed.choices).not.toEqual(once.choices);
+    expect(renamed.definitionHash).not.toBe(once.definitionHash);
   });
 });

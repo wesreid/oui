@@ -488,6 +488,7 @@ Every input, value and observation schema, here and in tier 1, is written in the
 > | `x-ref` | string[] |  | On a string (or the items of an array of strings) in an action's input: the value addresses a row of one of the surface's `x-rows` lists, each named `<observation id>/<list property>`, or `<observation id>` when the observation itself is the list. |
 > | `x-row-of` | string |  | On a string in an action's input: the value names a row of the list at this place in its surface's observations, `<observation id>/<path>`: a page's list of a control's rows is `state/lists/<control id>`. |
 > | `x-routes` | string[] |  | On one alternative of the generated `app.navigate` action's `query`: the routes whose page takes that query (`/dashboard/service-lane`). |
+> | `x-enum-titles` | string[] |  | The titles of an `enum`'s first values, in its order: what a person reads each option as, where that says something its value does not (a song's section `a1` is "Chorus · 0:19–0:38"). |
 > | `x-enum-omitted` | number |  | How many allowed values a shortened `enum` leaves out. |
 > | `x-oui-attachment` | { as: "file" \| "text", mediaTypes?: string[] } |  | On a string with `format: oui-attachment`: what the action takes once the client resolves the attachment's id. |
 

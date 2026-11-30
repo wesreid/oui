@@ -100,6 +100,15 @@ export interface JsonSchema {
    */
   'x-routes'?: readonly string[];
   /**
+   * The titles of an `enum`'s first values, in its order: what a person reads each option as,
+   * where that says something its value does not (a song's section `a1` is "Chorus ·
+   * 0:19–0:38"). A choice whose options a page gives at run time carries it, so an assistant's
+   * index of the page names each option by value and title (OUI spec §7.3.8, `choices`) and the
+   * assistant chooses without first asking for the definition. It may name fewer values than
+   * the enum has.
+   */
+  'x-enum-titles'?: readonly string[];
+  /**
    * How many allowed values a shortened `enum` leaves out. Only in the page state, where a
    * row's options are summarised; a tool's input schema always lists every value.
    */

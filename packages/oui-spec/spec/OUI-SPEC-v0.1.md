@@ -787,6 +787,7 @@ interface OUIActionIndexEntry {
   estimatedDuration?: string;
   maxDurationMs?: number; // an async action's polling limit
   input: string; // what it takes, in one line, at most 120 characters
+  choices?: Record<string, string>; // each choice it takes whose options have titles, by property: its options in one line
   definitionHash: string; // the first 32 bits of the 64-bit FNV-1a of the definition's sorted-key JSON, 8 hex digits
 }
 ```
@@ -807,6 +808,20 @@ interface OUIActionIndexEntry {
   `x-rows` list; several joined with `|`), before an enum of the rows' keys it
   may also have. An agent runtime MAY say the start the lists of a surface's
   lines share once, as it may an id start, and give each line the rest.
+  A union of constants (`oneOf` of `const`s) is said by its values, as an
+  `enum` is.
+- `choices` says, for each input property that is a choice whose options have
+  titles that say more than their values, those options in one line: each as
+  `<value> = <title>` (the title alone where it is the value), the first eight,
+  each title at most 32 characters (a longer one ends in `…`), parted by `|`,
+  then `+N more`, with `null | ` first when the choice may be left empty. The
+  titles come from a union of titled constants (`oneOf: [{ const, title }]`) or
+  from an `enum`'s `x-enum-titles` (the titles of its first values, in order);
+  a list of choices gives its items'. A choice whose options a page gives at
+  run time (a song's sections, a document's clips) has values that name nothing
+  a person says, so without its titles an agent asks for the definition before
+  choosing. An agent runtime SHOULD say a choice by its `choices` line in place
+  of its values, and MAY say it by its values alone to fit its index.
 - `idPrefix` is the start every action id of the surface's whole catalog
   shares, in whole `_`-separated words, with each id keeping at least one word
   of its own (`sharedIdPrefix`; at least three ids). A client that knows its

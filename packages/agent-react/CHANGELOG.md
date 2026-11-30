@@ -1,5 +1,11 @@
 # @ouispec/agent-react
 
+## 0.50.0
+
+### Patch Changes
+
+- @ouispec/agent-core@0.50.0
+
 ## 0.49.5
 
 ### Patch Changes

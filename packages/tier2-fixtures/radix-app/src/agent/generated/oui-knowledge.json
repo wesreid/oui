@@ -1,5 +1,5 @@
 {
-  "buildId": "7fc78138d45b33b3",
+  "buildId": "97435450df5c9c90",
   "overview": {
     "content": "Every page: sidebar groups, then their pages; a page opened from another is indented under it (from the control that opens it). After each, what it offers, by where it is (a menu, a tab), most telling first; \"…\": more.\nOpened by address only:\n- Order Ticket /ticket: Account, Extended hours, Panel, Side …\nGo to any page by its address with [app_navigate]. An item's page (its route has an :id) opens from the page above it.",
     "title": "The app’s pages"

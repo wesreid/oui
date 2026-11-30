@@ -1,5 +1,5 @@
 {
-  "buildId": "6074fe90882b2704",
+  "buildId": "42ffc87f2946d373",
   "surfaces": [
     {
       "actions": [
@@ -17,7 +17,11 @@
                   "en",
                   "fr"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "English",
+                  "French"
+                ]
               }
             },
             "required": [
@@ -85,7 +89,11 @@
                   "en",
                   "fr"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "English",
+                  "French"
+                ]
               }
             },
             "required": [
@@ -144,7 +152,11 @@
                   "en",
                   "fr"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "English",
+                  "French"
+                ]
               }
             },
             "required": [
@@ -328,7 +340,11 @@
                   "en",
                   "fr"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "English",
+                  "French"
+                ]
               }
             },
             "required": [
@@ -390,7 +406,11 @@
                   "en",
                   "fr"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "English",
+                  "French"
+                ]
               }
             },
             "required": [
@@ -945,7 +965,11 @@
                   "user",
                   "account"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "My Voices",
+                  "Account Voices"
+                ]
               }
             },
             "required": [

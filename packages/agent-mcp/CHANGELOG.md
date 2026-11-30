@@ -1,5 +1,14 @@
 # @ouispec/agent-mcp
 
+## 0.50.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/bindings@0.26.0
+  - @ouispec/agent-worker@0.50.0
+  - @ouispec/agent-core@0.50.0
+
 ## 0.49.4
 
 ### Patch Changes

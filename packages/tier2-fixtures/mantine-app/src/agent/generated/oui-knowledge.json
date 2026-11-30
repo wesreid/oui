@@ -1,5 +1,5 @@
 {
-  "buildId": "21edb0412d128cda",
+  "buildId": "21a0b0c26ac00a93",
   "overview": {
     "content": "Every page: sidebar groups, then their pages; a page opened from another is indented under it (from the control that opens it). After each, what it offers, by where it is (a menu, a tab), most telling first; \"…\": more.\nOpened by address only:\n- Screener /screener: Run screen, Sectors, Alerts, Live prices, Market, Minimum price, Symbol, View …\nGo to any page by its address with [app_navigate]. An item's page (its route has an :id) opens from the page above it.",
     "title": "The app’s pages"
