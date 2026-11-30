@@ -831,9 +831,13 @@ interface OUIActionIndexEntry {
   most first, before it leaves out anything else a line says.
 - `choices` says, for each input property that is a choice whose options have
   titles that say more than their values, those options in one line: each as
-  `<value> = <title>` (the title alone where it is the value), the first eight,
+  `<value> = <title>`, or the value alone where its title says nothing more
+  (equal to it once case, punctuation, spacing and a final plural `s` are set
+  aside: `midi = MIDI` is `midi`, `8 = 8ths` stays), the first eight,
   each title at most 32 characters (a longer one ends in `…`), parted by `|`,
-  then `+N more`, with `null | ` first when the choice may be left empty. The
+  then `+N more`, with `null | ` first when the choice may be left empty. A
+  choice of more than four options none of whose titles says more is said by
+  its first eight values, as an enum is (`a|b|…|h|…(N)`). The
   titles come from a union of titled constants (`oneOf: [{ const, title }]`) or
   from an `enum`'s `x-enum-titles` (the titles of its values, in order);
   a list of choices gives its items'. A choice whose options a page gives at

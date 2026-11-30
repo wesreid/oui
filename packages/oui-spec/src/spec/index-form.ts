@@ -179,11 +179,17 @@ export interface ChoiceOption {
  * any other schema, and for options whose titles are only their values.
  */
 export function choiceOptions(schema: JSONSchema): ChoiceOption[] | null {
+  const options = declaredOptions(schema);
+  return options?.some((o) => titleSaysMore(o)) ? options : null;
+}
+
+/** A choice's options as its schema titles them (`choiceOptions`), whatever its titles say; null for no titled choice. */
+function declaredOptions(schema: JSONSchema): ChoiceOption[] | null {
   if (
     schema.type === "array" ||
     (!schema.enum && !unionOf(schema) && schema.items)
   )
-    return schema.items ? choiceOptions(schema.items) : null;
+    return schema.items ? declaredOptions(schema.items) : null;
   let options: ChoiceOption[];
   const constants = constantMembers(schema);
   if (constants) {
@@ -199,10 +205,29 @@ export function choiceOptions(schema: JSONSchema): ChoiceOption[] | null {
       return [{ value, ...(typeof title === "string" ? { title } : {}) }];
     });
   } else return null;
-  const titled = options.some(
+  return options.some(
     (o) => o.title !== undefined && o.title.trim() !== String(o.value),
-  );
-  return titled ? options : null;
+  )
+    ? options
+    : null;
+}
+
+/** A word as a title and a value are compared: lower case, letters and digits only, a plural's last "s" left off. */
+const sameWord = (text: string): string => {
+  const plain = text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return plain.length > 1 && plain.endsWith("s") ? plain.slice(0, -1) : plain;
+};
+
+/**
+ * Whether an option's title says something its value does not: not `midi = MIDI`, `gain = Gain`,
+ * `instrument = Instruments` or `is_set = is set`, which differ only in case, punctuation, spacing or a
+ * plural "s", but `8 = 8ths`, `midnight = Midnight Pure` and `a1 = Chorus · 0:19–0:38`. A title that
+ * says nothing more costs every line that names it (studio-ui dev, 2026-11-30: 301 such titles of 560,
+ * and 7 of 12 measured pages over their figures) and tells the model nothing it cannot read in the value.
+ */
+export function titleSaysMore(option: ChoiceOption): boolean {
+  const title = option.title?.trim();
+  return !!title && sameWord(title) !== sameWord(String(option.value));
 }
 
 /**
@@ -307,7 +332,7 @@ function allowsNull(schema: JSONSchema): boolean {
 
 /**
  * A choice's options in one line, as an entry's `choices` says them: each by its value and
- * title (`a1 = Chorus · 0:19–0:38`, the title alone where it is the value), the first
+ * title (`a1 = Chorus · 0:19–0:38`; the value alone where its title says nothing more, `titleSaysMore`), the first
  * `INDEX_CHOICE_OPTIONS`, each title at most `INDEX_CHOICE_TITLE_CHARS` characters, parted by
  * " | ", then "+N more" for the rest; "null | " before them when it may be left empty.
  */
@@ -317,12 +342,15 @@ export function indexChoicesLine(
 ): string {
   const named = (o: ChoiceOption) => {
     const title = o.title?.replace(/\s+/g, " ").trim();
-    return !title || title === String(o.value)
+    return !title || !titleSaysMore(o)
       ? String(o.value)
       : `${String(o.value)} = ${clip(title, INDEX_CHOICE_TITLE_CHARS)}`;
   };
   const shown = options.slice(0, INDEX_CHOICE_OPTIONS).map(named);
   const more = options.length - shown.length;
+  // No title it shows says more than its value: its values as an enum's are said, the first eight.
+  if (!options.slice(0, INDEX_CHOICE_OPTIONS).some((o) => titleSaysMore(o)))
+    return `${nullable ? "null|" : ""}${shown.join("|")}${more > 0 ? `|…(${options.length})` : ""}`;
   return [
     ...(nullable ? ["null"] : []),
     ...shown,
@@ -341,8 +369,14 @@ export function inputChoices(
   if (!properties) return null;
   const choices: Record<string, string> = {};
   for (const [name, property] of Object.entries(properties)) {
-    const options = choiceOptions(property);
-    if (options)
+    const options = declaredOptions(property);
+    // Said where a title says more than its value, or, where none does, where the line's enum would name
+    // fewer of its values than this does: a choice of 5–8 options titled only by their values keeps its values.
+    if (
+      options &&
+      (options.some((o) => titleSaysMore(o)) ||
+        options.length > INDEX_ENUM_VALUES)
+    )
       choices[name] = indexChoicesLine(options, allowsNull(property));
   }
   return Object.keys(choices).length > 0 ? choices : null;
