@@ -717,6 +717,7 @@ The two outputs are part of the contract too: the runtime offers the intersectio
 > | `destructive` | boolean |  |  |
 > | `confirm` | boolean |  | It changes what the person is working in (account, project, role): the assistant asks first. |
 > | `itemized` | boolean |  | One of a list's rows: the action takes the row as `item`. |
+> | `itemType` | string |  | The kind of item it acts on, as the app declares it: the nearest `AgentEntity` around it (a row's, or one a whole page is wrapped in), else the named type of the rows of the nearest list it is rendered in, when that type has an `id` and is not named as an option or a choice; or, in a dialog or panel only controls on items of one kind open, that kind. |
 > | `capability` | string |  | The capability it runs on, as its binding or room catalog declares it (`agent-binding.json`): the knowledge's `engines` say what that capability's engines do. |
 > | `task` | string |  | Which of the capability's engines' tasks it does, as declared. |
 > | `parameter` | string |  | The engine setting a field sets, as its binding declares it: its input carries the setting's range, unit, options and default from the catalog. |

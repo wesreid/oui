@@ -69,6 +69,12 @@ export interface FoundControl {
   kind: AnyControlKind;
   title: string;
   itemized: boolean;
+  /**
+   * The kind of item it is on, as the app declares it: the type of the nearest
+   * `AgentEntity` around it, or of the rows the nearest list it is rendered in
+   * maps (`entityTypeName`). Absent when nothing declares one.
+   */
+  itemType?: string;
   schemaProps: SchemaProps;
   reach: (ReachStep | DialogStep)[];
   declaredIn: string;
@@ -194,6 +200,12 @@ export interface PageAnalysis {
   personOnly: Finding[];
   /** Every one of the app's components the page renders, itself included. */
   components: Set<ts.Node>;
+  /**
+   * Each `AgentEntity` type the page renders outside any list: the item the
+   * whole page, or a part of it, stands for. One alone is the kind of item the
+   * page's address opens (`ManifestSurface.itemType`).
+   */
+  pageEntities: Set<string>;
 }
 
 interface PropSource {
@@ -205,6 +217,8 @@ interface PropSource {
 interface WalkContext {
   reach: (ReachStep | DialogStep)[];
   itemized: boolean;
+  /** The kind of item the element is on (`FoundControl.itemType`); null when nothing declares one. */
+  entity: string | null;
   props: ReadonlyMap<string, PropSource>;
   depth: number;
   /** The element that rendered this component, in its parent. */
@@ -220,6 +234,34 @@ interface WalkContext {
 }
 
 const ITERATORS = new Set(['map', 'flatMap']);
+
+/** The packages whose `AgentEntity` declares what an element stands for. */
+const AGENT_ENTITY_PACKAGES: ReadonlySet<string> = new Set(['@ouispec/agent-react']);
+
+/** Names a type has that say nothing of what kind of item it is. */
+const UNNAMED_TYPES: ReadonlySet<string> = new Set(['Object', 'Array', 'ReadonlyArray', 'Record', 'Partial', 'Required', 'Readonly', 'Pick', 'Omit', 'NonNullable', 'Map', 'Set']);
+
+/**
+ * The kind of item a list's row is, by its type: a named interface, class or
+ * alias that has an `id`, which is what makes a row an item of the app's own
+ * rather than an option or a string, and that is not named as an option or a
+ * choice. The same name through `| null`, and a union of one name, count;
+ * anything else (an object written inline, a mapped or generic type, a union
+ * of kinds) is no kind.
+ */
+export function entityTypeName(checker: ts.TypeChecker, type: ts.Type): string | null {
+  const t = checker.getNonNullableType(type);
+  if (t.isUnion()) {
+    const names = new Set(t.types.map(member => entityTypeName(checker, member)));
+    return names.size === 1 ? [...names][0] : null;
+  }
+  if (!(t.flags & ts.TypeFlags.Object) || !checker.getPropertyOfType(t, 'id')) return null;
+  const alias = t.aliasSymbol && !t.aliasTypeArguments?.length ? t.aliasSymbol.name : undefined;
+  const name = alias ?? t.getSymbol()?.name;
+  if (!name || name.startsWith('__') || UNNAMED_TYPES.has(name) || !/^[A-Za-z_$][\w$]*$/.test(name)) return null;
+  if (/(?:Option|Choice)s?$/.test(name)) return null;
+  return name;
+}
 
 export class PageAnalyzer {
   /** Entry objects made once per row, by a `map` or `flatMap`. */
@@ -289,6 +331,7 @@ export class PageAnalyzer {
       boundCallees: new Set(),
       personOnly: [],
       components: new Set(),
+      pageEntities: new Set(),
     };
     this.nonAgentReasons = result.nonAgent;
     this.importsChecked = new Set();
@@ -304,7 +347,7 @@ export class PageAnalyzer {
     const seen = new Set<string>();
     this.walk(
       pageDecl,
-      { reach: [], itemized: false, props: new Map(), depth: 0, components: [this.componentName(pageDecl)] },
+      { reach: [], itemized: false, entity: null, props: new Map(), depth: 0, components: [this.componentName(pageDecl)] },
       result,
       seen,
       true,
@@ -411,7 +454,7 @@ export class PageAnalyzer {
     const sf = decl.getSourceFile();
     if (!this.source.isAppFile(sf)) return;
     out.components.add(decl);
-    const key = `${sf.fileName}:${decl.pos}:${ctx.trail ?? ''}:${ctx.reach.map(r => JSON.stringify({ ...r, owner: undefined, setters: undefined })).join('>')}:${ctx.itemized}`;
+    const key = `${sf.fileName}:${decl.pos}:${ctx.trail ?? ''}:${ctx.reach.map(r => JSON.stringify({ ...r, owner: undefined, setters: undefined })).join('>')}:${ctx.itemized}:${ctx.entity ?? ''}`;
     if (seen.has(key) || ctx.depth > 40) return;
     seen.add(key);
 
@@ -968,6 +1011,12 @@ export class PageAnalyzer {
     const local = this.localReach(el, body, tabs, out, decl, ctx);
     const reach = [...ctx.reach, ...local.reach];
     const itemized = local.itemized ?? ctx.itemized;
+    const entity = local.entity !== undefined ? local.entity : ctx.entity;
+
+    // An entity the page stands for (`AgentEntity`): what its controls act on is
+    // read by `localReach`; one outside every list is the item the page is about.
+    const declared = this.agentEntityType(el);
+    if (declared && !itemized) out.pageEntities.add(declared);
 
     // A person-only component, a design system's as much as any other package's.
     const personOnly = pkg ? this.personOnly(pkg).get(this.importedName(el.tagName)) : undefined;
@@ -985,7 +1034,7 @@ export class PageAnalyzer {
       }
       const descriptor = this.controls.get(`${pkg}#${name}`);
       const bound = this.boundByKey.get(pkg);
-      if (descriptor) this.control(el, descriptor, decl, component, ctx, reach, itemized, out);
+      if (descriptor) this.control(el, descriptor, decl, component, ctx, reach, itemized, entity, out);
       else if (bound)
         this.foreign(el, tagText, `the bound ${bound.package}`, out, `is not mapped in ${bound.file}: map it there`);
       else if (this.tablesRead.has(pkg))
@@ -1023,7 +1072,7 @@ export class PageAnalyzer {
     }
     const trail = `${ctx.trail ?? ''}>${el.getSourceFile().fileName}@${el.pos}`;
     const components = [...ctx.components, this.componentName(target)];
-    this.walk(target, { reach, itemized, props, depth: ctx.depth + 1, element: el, trail, components }, out, seen, false);
+    this.walk(target, { reach, itemized, entity, props, depth: ctx.depth + 1, element: el, trail, components }, out, seen, false);
   }
 
   /** The app's own component a tag names, through `lazy` and `React.lazy`; null for anything else. */
@@ -1230,12 +1279,17 @@ export class PageAnalyzer {
     out: PageAnalysis,
     decl: ts.Node,
     ctx: WalkContext,
-  ): { reach: (ReachStep | DialogStep)[]; itemized: boolean | null } {
+  ): { reach: (ReachStep | DialogStep)[]; itemized: boolean | null; entity: string | null | undefined } {
     const steps: (ReachStep | DialogStep)[] = [];
     // Whether the element is one of a list's rows. A dialog between it and a
     // list resets that: a dialog rendered per row is open for one row at a
     // time. `null` means nothing here decides, so the parent's answer stands.
     let itemized: boolean | null = null;
+    // The kind of item it is on: the nearest `AgentEntity` around it, or the
+    // nearest list's rows, decide; a list whose rows declare no kind (strings,
+    // options) decides there is none, so a chip of a row's tags is never taken
+    // for the row. `undefined` means nothing here decides.
+    let entity: string | null | undefined;
     let child: ts.Node = ts.isJsxOpeningElement(el) ? el.parent : el;
     let node: ts.Node | undefined = child.parent;
     while (node && node !== body) {
@@ -1244,7 +1298,14 @@ export class PageAnalyzer {
         ts.isPropertyAccessExpression(node.expression) &&
         ITERATORS.has(node.expression.name.text)
       ) {
-        if (node.arguments.includes(child as ts.Expression) && itemized === null) itemized = true;
+        if (node.arguments.includes(child as ts.Expression)) {
+          if (itemized === null) itemized = true;
+          if (entity === undefined) entity = this.rowEntityType(child as ts.Expression);
+        }
+      }
+      if (entity === undefined && ts.isJsxElement(node) && node.openingElement !== el) {
+        const declared = this.agentEntityType(node.openingElement);
+        if (declared !== undefined) entity = declared;
       }
       const tab = this.tabCondition(node, child, tabs);
       if (tab) steps.unshift(tab);
@@ -1261,7 +1322,27 @@ export class PageAnalyzer {
       child = node;
       node = node.parent;
     }
-    return { reach: steps, itemized };
+    return { reach: steps, itemized, entity };
+  }
+
+  /**
+   * The type an `AgentEntity` element declares (`type="GalleryItem"`): `undefined`
+   * for any other element, null for one whose type the build cannot read.
+   */
+  private agentEntityType(el: JsxOpening): string | null | undefined {
+    if (this.importedName(el.tagName) !== 'AgentEntity') return undefined;
+    const pkg = this.importSource(el.tagName);
+    if (!pkg || !AGENT_ENTITY_PACKAGES.has(pkg)) return undefined;
+    const type = evaluate(this.source.checker, asExpr(jsxAttribute(el, 'type')));
+    return typeof type === 'string' && type.trim() ? type.trim() : null;
+  }
+
+  /** The kind of item a list's rows are: the named type its callback's row is (`entityTypeName`), else null. */
+  private rowEntityType(callback: ts.Expression): string | null {
+    const fn = unwrap(callback);
+    if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return null;
+    const row = fn.parameters[0];
+    return row ? entityTypeName(this.source.checker, this.source.checker.getTypeAtLocation(row)) : null;
   }
 
   /**
@@ -1447,6 +1528,7 @@ export class PageAnalyzer {
     ctx: WalkContext,
     reachIn: (ReachStep | DialogStep)[],
     itemized: boolean,
+    entity: string | null,
     out: PageAnalysis,
   ): void {
     let reach = reachIn;
@@ -1503,6 +1585,7 @@ export class PageAnalyzer {
       components: ctx.components,
       owner: decl,
       schemaProps: this.schemaProps(el, descriptor),
+      ...(entity ? { itemType: entity } : {}),
     };
     const slotItem = agentObj && 'item' in agentObj;
     // A dialog's own buttons (confirm, cancel, close) are in the dialog.
@@ -1726,6 +1809,7 @@ export class PageAnalyzer {
       owner: ts.Node;
       schemaProps: SchemaProps;
       components: readonly string[];
+      itemType?: string;
     },
     out: PageAnalysis,
   ): void {

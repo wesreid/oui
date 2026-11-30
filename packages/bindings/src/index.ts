@@ -30,6 +30,7 @@ export * from './query.js';
 export * from './navigation.js';
 export * from './app.js';
 export * from './engines.js';
+export * from './items.js';
 export * from './lookup.js';
 export * from './scope.js';
 

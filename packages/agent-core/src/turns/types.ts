@@ -90,6 +90,48 @@ export interface TurnStoppedMarker {
   reason: TurnStoppedReason;
   /** Epoch ms. */
   at: number;
+  /**
+   * What the turn had worked out when it was stopped: the end of its thinking
+   * (`stoppedTurnFindings`), which it had not yet said. A newer message that
+   * stops a turn must not start from less than the turn knew (2026-11-30: a
+   * turn had found that the person's images had no rename, was superseded by
+   * "what??" before it said so, and the turn that replaced it said they did).
+   * A later turn's model reads it after the stopped note
+   * (`turnStoppedFindingsNote`); the person's view never shows it. Absent when
+   * the turn had thought nothing, or its model does not say its thinking.
+   */
+  findings?: string;
+}
+
+/** The most of a stopped turn's thinking that a later turn reads: its end, where its conclusions are. */
+export const STOPPED_FINDINGS_MAX_CHARS = 1_500;
+
+/**
+ * A stopped turn's thinking as a later turn reads it: trimmed, and when it is
+ * longer than `STOPPED_FINDINGS_MAX_CHARS`, its end, from the first paragraph or
+ * sentence that starts within it, after "…". Undefined when there is none.
+ */
+export function stoppedTurnFindings(thinking: string): string | undefined {
+  const text = thinking.trim();
+  if (!text) return undefined;
+  if (text.length <= STOPPED_FINDINGS_MAX_CHARS) return text;
+  const tail = text.slice(text.length - STOPPED_FINDINGS_MAX_CHARS);
+  // Start where a paragraph or a sentence starts, unless that loses most of what is kept.
+  const start = /\n\s*\n|[.!?]\s+(?=[A-Z])/.exec(tail);
+  const from = start && start.index < STOPPED_FINDINGS_MAX_CHARS / 2 ? start.index + start[0].length : 0;
+  return `…${tail.slice(from).trimStart()}`;
+}
+
+/**
+ * What a later turn's model reads of a stopped turn's findings, after the
+ * stopped note: what the turn had worked out and not yet said, and that it
+ * still holds for whatever the person asks now.
+ */
+export function turnStoppedFindingsNote(findings: string): string {
+  return (
+    `[What this turn had worked out when it was stopped, and had not yet told the person: ${findings}\n` +
+    'It still holds unless the newer message changes it: answer with it in mind, and tell the person what it found that bears on what they ask now.]'
+  );
 }
 
 /**

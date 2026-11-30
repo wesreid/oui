@@ -9,7 +9,7 @@
  * read after an abort.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AGENT_SOCKET_EVENTS, turnStoppedNote, type TurnStopRecord } from '@ouispec/agent-core';
+import { AGENT_SOCKET_EVENTS, turnStoppedFindingsNote, turnStoppedNote, type TurnStopRecord } from '@ouispec/agent-core';
 import type { AgentTurnInput, AgentWorkerConfig, TurnHistoryMessage, TurnMessage } from '../types.js';
 import type { RegisteredTool } from '../tools/types.js';
 import { createToolRegistry } from '../tools/types.js';
@@ -20,6 +20,7 @@ type Opts = {
   messages: Array<{ role: string; content: unknown }>;
   tools: Record<string, { execute: (args: unknown, opts: unknown) => Promise<string> }>;
   onStepEnd: (step: { text: string; toolCalls: unknown[]; usage: { inputTokens: number; outputTokens: number } }) => Promise<void>;
+  onChunk?: (event: { chunk: { type: string; id?: string; text?: string } }) => Promise<void>;
 };
 type Mode = 'throws' | 'ends';
 interface ModelApi {
@@ -28,6 +29,8 @@ interface ModelApi {
   aborted: Promise<void>;
   /** A step ended: the model's own callback. */
   step(text: string, calls?: Array<{ toolName: string; toolCallId: string; input: unknown }>): Promise<void>;
+  /** The model thinks, a block of its summary, in pieces as a stream gives it. */
+  think(...pieces: string[]): Promise<void>;
 }
 
 let mode: Mode = 'throws';
@@ -45,6 +48,7 @@ vi.mock('ai', () => ({
       else opts.abortSignal.addEventListener('abort', () => resolve(), { once: true });
     });
     const steps: unknown[] = [];
+    let blocks = 0;
     const api: ModelApi = {
       opts,
       aborted,
@@ -52,6 +56,12 @@ vi.mock('ai', () => ({
         const step = { text, toolCalls: calls, usage: { inputTokens: 100, outputTokens: 10 } };
         steps.push(step);
         await opts.onStepEnd(step);
+      },
+      think: async (...pieces) => {
+        const id = `r${++blocks}`;
+        await opts.onChunk?.({ chunk: { type: 'reasoning-start', id } });
+        for (const text of pieces) await opts.onChunk?.({ chunk: { type: 'reasoning-delta', id, text } });
+        await opts.onChunk?.({ chunk: { type: 'reasoning-end', id } });
       },
     };
     const afterAbort = (what: string) => {
@@ -498,6 +508,56 @@ describe('a turn stopped as it asked for an approval', () => {
   });
 });
 
+describe('a turn a newer message supersedes, while it is still working out what it found', () => {
+  it('keeps what it had worked out and not yet said with its mark, its thinking blocks a paragraph apart', async () => {
+    const stop = stopSource();
+    const find: RegisteredTool = {
+      name: 'search_capabilities',
+      description: 'Finds a capability.',
+      inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+      execute: async () => ({ success: true, data: { results: [{ tool: 'assets_images_rename', actsOn: 'an asset image' }] } }),
+    };
+    script = async function* (api) {
+      // It thinks before it says anything: no reply text.
+      yield '';
+      await api.think('The person wants their gallery images named. ', 'Let me search for a rename.');
+      await api.opts.tools.search_capabilities.execute({ query: 'rename image' }, { toolCallId: 'call-find' });
+      await api.step('', [{ toolName: 'search_capabilities', toolCallId: 'call-find', input: { query: 'rename image' } }]);
+      await api.think('The only rename acts on asset images, not the 35 gallery images: ', 'I should say plainly that the gallery has no rename');
+      setTimeout(() => stop.fire('superseded'), 5);
+      await api.aborted;
+    };
+    const { stored, storedAs } = await run({ stop, tools: [find] });
+    const findings =
+      'The person wants their gallery images named. Let me search for a rename.\n\n' +
+      'The only rename acts on asset images, not the 35 gallery images: I should say plainly that the gallery has no rename';
+    const marker = { reason: 'superseded', at: 1_700_000_000_000, findings };
+    // The call and its result are kept as they were; the mark carries what the turn had not yet said.
+    expect(stored).toEqual([
+      { role: 'assistant', content: null, toolCalls: [{ id: 'call-find', name: 'search_capabilities', arguments: { query: 'rename image' } }], stopped: marker },
+      { role: 'tool', content: JSON.stringify({ results: [{ tool: 'assets_images_rename', actsOn: 'an asset image' }] }), toolCallId: 'call-find', name: 'search_capabilities' },
+    ]);
+    expect(storedAs).toEqual(marker);
+  });
+
+  it('keeps the end of a long thinking, where its conclusions are, from a sentence’s start', async () => {
+    const stop = stopSource();
+    const early = 'An early guess about the layers that later steps overturned. '.repeat(60);
+    script = async function* (api) {
+      // It thinks before it says anything: no reply text.
+      yield '';
+      await api.think(early, 'So the gallery has no rename. I will tell the person.');
+      setTimeout(() => stop.fire('superseded'), 5);
+      await api.aborted;
+    };
+    const { storedAs } = await run({ stop });
+    const findings = (storedAs as { findings: string }).findings;
+    expect(findings.length).toBeLessThanOrEqual(1_501);
+    expect(findings.startsWith('…An early guess')).toBe(true);
+    expect(findings.endsWith('So the gallery has no rename. I will tell the person.')).toBe(true);
+  });
+});
+
 describe('a later turn, reading a stopped turn in its history', () => {
   const said = () => (lastOpts!.messages as Array<{ role: string; content: unknown }>).filter((m) => m.role === 'assistant');
   const textOf = (m: { content: unknown }) =>
@@ -516,6 +576,29 @@ describe('a later turn, reading a stopped turn in its history', () => {
       ],
     });
     expect(textOf(said()[0])).toEqual([`I renamed the draft. Next I will \n\n${turnStoppedNote(MARKER)}`]);
+  });
+
+  it('is told what the stopped turn had worked out, after the line that says it was stopped', async () => {
+    script = async function* (api) {
+      yield 'Understood.';
+      await api.step('Understood.');
+    };
+    const findings = 'The only rename acts on asset images, not the gallery images: the gallery has no rename.';
+    const stopped = { reason: 'superseded', at: 2, findings } as const;
+    await run({
+      stop: stopSource(),
+      history: [
+        { role: 'user', content: 'Name all these untitled images.' },
+        { role: 'assistant', content: 'Let me see how images are named.', stopped },
+        { role: 'user', content: 'what??' },
+        { role: 'assistant', content: null, stopped: { reason: 'superseded', at: 3 } },
+      ],
+    });
+    expect(said().map(textOf)).toEqual([
+      [`Let me see how images are named.\n\n${turnStoppedNote(stopped)}\n\n${turnStoppedFindingsNote(findings)}`],
+      [turnStoppedNote({ reason: 'superseded' })],
+    ]);
+    expect(turnStoppedFindingsNote(findings)).toContain(findings);
   });
 
   it('reads a marker-only message as the marker’s line, once, and never as an empty text block', async () => {
