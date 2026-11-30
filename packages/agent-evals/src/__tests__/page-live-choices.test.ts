@@ -111,7 +111,7 @@ const SECTION_LINE =
   '(value: a0 = Verse · 0:00–0:19 | a1 = Chorus · 0:19–0:38 | a2 = Bridge · 0:38–0:57 | a3 = Outro · 0:57–1:10)';
 const TASK_LINE =
   '- daw_generate_task: What to do on the song: write a new song, or work on the chosen clip. ' +
-  '(value: song = Write a song | cover = Restyle | repaint = Redraw a section | extend = Extend | layer = Add a part | ' +
+  '(value: song = Write a song | cover = Restyle | repaint = Redraw a section | extend | layer = Add a part | ' +
   'extract = Pull out a part | accompany = Write music to a vocal)';
 
 /** The Music Studio window's entries in a page's index. */

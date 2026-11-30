@@ -1,5 +1,26 @@
 # oui-spec
 
+## 0.20.1
+
+### Patch Changes
+
+- An index line names a choice's option by its title only where the title says more than the value (`titleSaysMore`).
+
+  oui-spec 0.18 wrote `value = Title` for every titled choice, static ones included, and on studio-ui's build 301 of 560 titles only restated their values: `midi = MIDI`, `gain = Gain`, `instrument = Instruments`, `is_set = is set`. Together with growth from the rooms, that put 7 of 12 measured studio-ui pages over their figures.
+
+  - A title is left out where it equals its value once case, punctuation, spacing and a final plural "s" are set aside. `midi | voice = Sing | instrument = Play` keeps what Sing and Play add.
+  - `8 = 8ths`, `midnight = Midnight Pure`, `all = All Statuses` and a run-time choice's `a1 = Chorus · 0:19–0:38` are kept exactly.
+  - A choice none of whose titles adds anything is said by its values, as an enum is. Where it has more than four options, the first eight are kept (`one|two|three|four|five|six`), as its titled line had them, so the model loses no value it was shown.
+
+  Measured on studio-ui dev's generated manifest: every surface's index 629,995 → 626,896 characters (−3,099), and no surface grew. The largest savings:
+
+  | Surface                       | Saved |
+  | ----------------------------- | ----- |
+  | shared:StoryboardMediaPickers | −405  |
+  | page:MusicStudioWindow        | −389  |
+  | page:ProjectEditorPage        | −216  |
+  | page:ClipCreator              | −139  |
+
 ## 0.20.0
 
 ### Minor Changes

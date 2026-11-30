@@ -31,6 +31,7 @@ import {
   INDEX_CHOICE_TITLE_CHARS,
   INDEX_WHOLE_INPUT_CHARS,
   summarizeInputWhole,
+  titleSaysMore,
 } from "../../src/spec/index-form.js";
 import { atPointer, fitObservations } from "../../src/spec/fit.js";
 import { fnv1a64, sortedJson, surfacesHash } from "../../src/spec/surfaces-hash.js";
@@ -1288,5 +1289,68 @@ describe("what an action takes, said whole (§7.3.8 `inputWhole`)", () => {
     const said = summarizeInputWhole(longList);
     // The long list goes back to its outline ("list of object"), so nothing is said whole.
     expect(said).toBeNull();
+  });
+});
+
+describe("a choice's title, said only where it says more than its value", () => {
+  // Choices as studio-ui's build declares them (src/agent/generated/oui-manifest.json on dev, 2026-11-30).
+  const choice = (options: [string, string][]): OUIAction => ({
+    id: "c",
+    description: "Choose.",
+    input: {
+      type: "object",
+      required: ["value"],
+      properties: { value: { type: "string", enum: options.map(([v]) => v), "x-enum-titles": options.map(([, t]) => t) } },
+    },
+  });
+
+  it("leaves out a title that differs from its value only in case, punctuation, spacing or a plural s", () => {
+    for (const [value, title] of [
+      ["midi", "MIDI"],
+      ["gain", "Gain"],
+      ["instrument", "Instruments"],
+      ["is_set", "is set"],
+      ["firstName", "First Name"],
+    ])
+      expect(titleSaysMore({ value, title }), `${value} = ${title}`).toBe(false);
+    for (const [value, title] of [
+      ["8", "8ths"],
+      ["midnight", "Midnight Pure"],
+      ["voice", "Sing"],
+      ["a1", "Chorus · 0:19–0:38"],
+      ["all", "All Statuses"],
+      ["not_equals", "does not equal"],
+    ])
+      expect(titleSaysMore({ value, title }), `${value} = ${title}`).toBe(true);
+  });
+
+  it("names each option by what it adds: Music Studio's Source keeps Sing and Play, not MIDI", () => {
+    expect(indexEntry(choice([["midi", "MIDI"], ["voice", "Sing"], ["instrument", "Play"]])).choices).toEqual({
+      value: "midi | voice = Sing | instrument = Play",
+    });
+    expect(indexEntry(choice([["8", "8ths"], ["16", "16ths"]])).choices).toEqual({ value: "8 = 8ths | 16 = 16ths" });
+    // Templates' status: only "all" says more.
+    expect(indexEntry(choice([["all", "All Statuses"], ["draft", "Draft"], ["published", "Published"], ["archived", "Archived"]])).choices).toEqual({
+      value: "all = All Statuses | draft | published | archived",
+    });
+  });
+
+  it("says a choice whose titles add nothing by its values, keeping as many as it did", () => {
+    // Analytics' granularity: the line's own enum says it all.
+    const granularity = indexEntry(choice([["day", "Day"], ["week", "Week"], ["month", "Month"]]));
+    expect(granularity.choices).toBeUndefined();
+    expect(granularity.input).toBe("value: day|week|month");
+    // A longer one keeps its first eight values, as its titled line did, where the enum names four.
+    const six = indexEntry(choice(["one", "two", "three", "four", "five", "six"].map((v) => [v, v.toUpperCase()] as [string, string])));
+    expect(six.input).toBe("value: one|two|three|four|…(6)");
+    expect(six.choices).toEqual({ value: "one|two|three|four|five|six" });
+    const ten = indexEntry(choice(Array.from({ length: 10 }, (_, i) => [`v${i}`, `V${i}`] as [string, string])));
+    expect(ten.choices).toEqual({ value: "v0|v1|v2|v3|v4|v5|v6|v7|…(10)" });
+  });
+
+  it("keeps a choice whose options a page gives at run time exactly as it was", () => {
+    expect(
+      indexEntry(choice([["a0", "Verse · 0:00–0:19"], ["a1", "Chorus · 0:19–0:38"]])).choices,
+    ).toEqual({ value: "a0 = Verse · 0:00–0:19 | a1 = Chorus · 0:19–0:38" });
   });
 });
