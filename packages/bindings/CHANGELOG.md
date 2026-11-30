@@ -1,5 +1,18 @@
 # @ouispec/bindings
 
+## 0.28.1
+
+### Patch Changes
+
+- An index entry's budget (`indexEntryBytes`, 512) holds what the build writes for it, without what it takes said whole (`inputWhole`, oui-spec 0.19). The surface's index (`surfaceIndexBytes`) still counts the whole entry.
+
+  With `inputWhole` counted, `oui generate` and `manifestBudgetProblems` failed studio-ui's build on 99 entries: 46 of Image Studio's, 18 of Document Studio's and others, up to 784 bytes. None of them was over because of its id or title, which are what the budget holds ("Shorten its id or its title"). Every other part of an entry is bounded by rule: its description at 160 characters, its input at 120, its choices at 8 options, and `inputWhole` at 400 (`INDEX_WHOLE_INPUT_CHARS`). The model's index says inputs in outline first when a page is over its limit (agent-worker `indexFit`).
+
+  No budget is raised. On studio-ui dev's manifest there are now 0 problems:
+  - the largest entry without `inputWhole` is 456 bytes;
+  - the largest surface index is room:storyboard at 123,855 of 131,072 bytes (122,712 without the whole inputs);
+  - room:image-studio is 78,624 → 92,965 bytes.
+
 ## 0.28.0
 
 ### Minor Changes
