@@ -787,6 +787,7 @@ interface OUIActionIndexEntry {
   estimatedDuration?: string;
   maxDurationMs?: number; // an async action's polling limit
   input: string; // what it takes, in one line, at most 120 characters
+  inputWhole?: string; // what it takes said whole, where `input` leaves some of it out, at most 400 characters
   choices?: Record<string, string>; // each choice it takes whose options have titles, by property: its options in one line
   definitionHash: string; // the first 32 bits of the 64-bit FNV-1a of the definition's sorted-key JSON, 8 hex digits
 }
@@ -810,6 +811,22 @@ interface OUIActionIndexEntry {
   lines share once, as it may an id start, and give each line the rest.
   A union of constants (`oneOf` of `const`s) is said by its values, as an
   `enum` is.
+- `inputWhole` says what the action takes whole where `input` leaves some
+  of it out (`+N more`) or says it in outline (`list`, `object`, a cut line),
+  as tersely as `input`: every property, required ones first, a text by its
+  name alone; a list as its item in brackets and how many (`[px]×2`,
+  `[{from; role?}]×≤10`); an object by its fields, `{<field>; <field>?:
+<type>}`, its first eight, one level deep (an object inside one is
+  `object(N)`; a list's items are at its own level); a number with a range or
+  a unit by them alone (`0–1 fraction`); a choice by its first values as
+  `input` says them; a file by its first four media types. It is at most 400
+  characters: a property too long to say whole is said as `input` says it,
+  longest first, and what still does not fit is counted. It is carried only
+  where it then says everything but a long choice's other values: never with
+  `+N more`, `object(N)`, `one of N`, a bare `list` or `object`, or cut short.
+  An agent runtime SHOULD give a line `inputWhole` in place of `input`. To fit
+  its index it SHOULD give `input` instead first of all, the lines that save
+  most first, before it leaves out anything else a line says.
 - `choices` says, for each input property that is a choice whose options have
   titles that say more than their values, those options in one line: each as
   `<value> = <title>` (the title alone where it is the value), the first eight,

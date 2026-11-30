@@ -96,9 +96,10 @@ describe('no setting: the rules are the earlier release’s, byte for byte', () 
     // then where a room's choices made at run time are read (0.48.0, 6872c61a…, 17,644), then what "row" alone is
     // (0.49.0, 3f32e810…, 17,721): its one rule of working from the index is the only change; then that it changes
     // only the items the user means, of the kind they are looking at (0.50.0, fa8515db…, 18,732); then how a line
-    // says a choice's options by value and title (0.51.0), in its one rule of working from the index.
-    expect(sha256(withNarration())).toBe('87e0fd2ed1fce62631f323cc0bbd4d001cc6a2284bd7d8845fb03727db1598e1');
-    expect(withNarration()).toHaveLength(18_850);
+    // says a choice's options by value and title (0.51.0, 87e0fd2e…, 18,850), then how it says a list's items and an
+    // object's fields, and that only a bare one sends the model to the definition (0.52.0), in the same rule.
+    expect(sha256(withNarration())).toBe('a191e5653759edbdea8b6a358fe1b9fce84deeed4ba9494b6d3b387955abe471');
+    expect(withNarration()).toHaveLength(19_045);
   });
 
   it.each(COMMUNICATION_STYLES)('the %s preset’s rules are the earlier release’s with no narration and with brief', (preset) => {

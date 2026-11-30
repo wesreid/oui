@@ -1,0 +1,352 @@
+{
+  "_source": "studio-api src/evals/pa/page/rooms.json at feat/adr0351-p3-studio-evals (studio-api #814), as studio-ui builds the rooms' declarations; the five actions its PA evals described before running",
+  "surfaces": [
+    {
+      "id": "room:image-studio",
+      "name": "Image Studio",
+      "description": "A layered picture editor: pixel, adjustment, fill, smart, generative and live text layers, selections, brushes, retouching and filters, all non-destructive where a person would expect it.",
+      "actions": [
+        {
+          "id": "image_studio_ai_upscale",
+          "title": "AI Upscale",
+          "description": "AI Upscale: Makes the picture larger with a model that adds detail, as one undo step: the canvas and every layer grow by that much, and the model’s picture goes on top as a generative layer. Say how large by `scale` (2 or 4 times each side), an exact `width` or `height` in pixels (or both, in the picture’s shape), or `ppi`: the same print size at that resolution, which the document then takes. Up to 12,000 pixels on the longest side. Transparency is kept: where the picture is see-through, the result is too, at the document’s own precision, and a 16-bit document stays 16-bit. `model` chooses the engine when more than one upscales. (Image › AI Upscale…) It starts a job that takes about 10 seconds; a minute or more when others are waiting: the call returns once the job has started, and the job is done only when its status says complete.",
+          "effect": "job",
+          "input": {
+            "additionalProperties": false,
+            "properties": {
+              "height": {
+                "description": "The height it becomes; the width follows its shape.",
+                "maximum": 12000,
+                "minimum": 1,
+                "type": "number",
+                "x-unit": "px"
+              },
+              "model": {
+                "description": "The upscaling engine, by the id the AI Upscale dialog lists. Absent: the default one that can run.",
+                "type": "string"
+              },
+              "ppi": {
+                "description": "The resolution to reach at the document’s print size, pixels per inch.",
+                "maximum": 2400,
+                "minimum": 1,
+                "type": "number",
+                "x-unit": "ppi"
+              },
+              "scale": {
+                "description": "How many times larger each side gets. Absent, with no size or ppi, is 2.",
+                "enum": [
+                  2,
+                  4
+                ],
+                "type": "integer"
+              },
+              "width": {
+                "description": "The width it becomes; the height follows its shape.",
+                "maximum": 12000,
+                "minimum": 1,
+                "type": "number",
+                "x-unit": "px"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "id": "image_studio_generate_image",
+          "title": "Generate Image",
+          "description": "Generate Image: Makes a new picture from a prompt and reference pictures (each with what it is for: a character to keep, a location, a style, a costume, a prop; up to the engine’s count) and places it as a generative layer above the active one, scaled to cover the canvas. Width and height are fitted to the engine’s size limits with the shape kept. (Edit › Generate Image…, and the Generate panel) It starts a job that takes about 10 seconds; a minute or more when others are waiting: the call returns once the job has started, and the job is done only when its status says complete.",
+          "effect": "job",
+          "input": {
+            "additionalProperties": false,
+            "properties": {
+              "height": {
+                "description": "The picture’s height asked for. Absent: the canvas’s.",
+                "maximum": 4096,
+                "minimum": 64,
+                "type": "number",
+                "x-unit": "px"
+              },
+              "prompt": {
+                "description": "What to make, in words. Quoted text is kept exactly.",
+                "type": "string"
+              },
+              "references": {
+                "description": "Pictures that condition the result, each by one of layerId, characterId or assetId: a character to keep, a background, a style.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "assetId": {
+                      "description": "A library picture, by id (browse-library).",
+                      "type": "string"
+                    },
+                    "characterId": {
+                      "description": "A library character, by id (browse-library).",
+                      "type": "string"
+                    },
+                    "layerId": {
+                      "description": "A layer of the document, by id.",
+                      "type": "string"
+                    },
+                    "role": {
+                      "description": "What the picture is for, said to the model with it: a character to keep as that person, a location to set it in, a style to paint in, a costume to dress in, a prop. Absent: a character for a library character, otherwise unsaid.",
+                      "enum": [
+                        "character",
+                        "location",
+                        "style",
+                        "costume",
+                        "prop",
+                        "other"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "maxItems": 9,
+                "type": "array"
+              },
+              "seed": {
+                "description": "Fixes the result: the same seed and model revision make the same pixels.",
+                "type": "integer"
+              },
+              "width": {
+                "description": "The picture’s width asked for. Absent: the canvas’s.",
+                "maximum": 4096,
+                "minimum": 64,
+                "type": "number",
+                "x-unit": "px"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "id": "image_studio_lens_blur",
+          "title": "Lens Blur",
+          "description": "Lens Blur: Blurs the picture by depth, as a lens with a shallow focus does: what is at the focus stays sharp, and the farther a part is from it the more it blurs, up to `radius`. The result is a new layer above the picture, so the picture beneath is kept. Works from the document’s depth map layer, or reads one first (kept, hidden). Focus by a depth or by a point of the picture. (Filter › Depth › Lens Blur…) It starts a job that takes about 20 seconds; a minute or more when the engine is starting: the call returns once the job has started, and the job is done only when its status says complete.",
+          "effect": "job",
+          "input": {
+            "additionalProperties": false,
+            "properties": {
+              "depthLayerId": {
+                "description": "The depth map layer to work from, by id. Absent: the document’s own, else one is made from the visible picture and kept, hidden.",
+                "type": "string"
+              },
+              "focus": {
+                "description": "The depth kept sharp, 0 nearest to 1 farthest. Absent: the depth at `focusPoint`, else 0 (the nearest).",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number",
+                "x-unit": "fraction"
+              },
+              "focusPoint": {
+                "description": "A point of the picture, [x, y] in document pixels, whose depth is kept sharp.",
+                "items": {
+                  "type": "number",
+                  "x-unit": "px"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "radius": {
+                "description": "The largest blur, in document pixels. Absent is 1.5% of the longer side.",
+                "maximum": 200,
+                "minimum": 1,
+                "type": "number",
+                "x-unit": "px"
+              },
+              "range": {
+                "description": "How deep the sharp part is, as a share of the whole depth. Absent is 0.1.",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number",
+                "x-unit": "fraction"
+              }
+            },
+            "type": "object"
+          }
+        }
+      ]
+    },
+    {
+      "id": "room:vector-studio",
+      "name": "Vector Studio",
+      "description": "Vector artwork on artboards (shapes, paths, text, fills, strokes, layers, groups), exactly as a graphic clip plays and exports. Geometry runs from an artboard’s top left; a length is in the document’s unit or its own (\"50mm\", \"100px\"); the observation reports pixels.",
+      "actions": [
+        {
+          "id": "vector_studio_add_picture_reference",
+          "title": "Add a reference picture",
+          "description": "Add a reference picture: Adds a reference picture to the AI section, for the next pictures made from a prompt. The next picture generate-picture or generate-vector makes is made with the AI section’s references: the selection or an artboard drawn as it is now, a Library picture, or a character, each with a role that says what it is for. The references stay for the pictures after it until they are removed. Refused past the number of references the engine takes, and where it takes none. (Library panel › AI: Add reference (the selection, the artboard, a character); a Library picture’s menu: Use as reference)",
+          "effect": "edit",
+          "input": {
+            "additionalProperties": false,
+            "properties": {
+              "artboard_id": {
+                "description": "With from artboard: which; left out, the one being worked on",
+                "type": "string",
+                "x-ref": [
+                  "document/artboards"
+                ]
+              },
+              "character_id": {
+                "description": "With from character: its id, from list-characters",
+                "type": "string"
+              },
+              "from": {
+                "description": "selection (the selected objects as the room draws them now), artboard (an artboard as it is drawn now), library (a Library picture, by section and library_id), character (a character, by character_id from list-characters)",
+                "enum": [
+                  "selection",
+                  "artboard",
+                  "library",
+                  "character"
+                ],
+                "type": "string"
+              },
+              "library_id": {
+                "description": "With from library: the picture’s id, from browse-library",
+                "type": "string"
+              },
+              "role": {
+                "description": "What the picture is for, said to the engine with it: character (keep this character), location (the place), style (the look), costume (what is worn), prop (an object), other (nothing more). Left out: character for a character, other for anything else",
+                "enum": [
+                  "character",
+                  "location",
+                  "style",
+                  "costume",
+                  "prop",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "section": {
+                "description": "With from library: the picture’s section",
+                "enum": [
+                  "uploads",
+                  "photos",
+                  "textures",
+                  "ai"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "id": "vector_studio_generate_picture",
+          "title": "Generate a picture",
+          "description": "Generate a picture: Makes a picture from a prompt and places it on the artboard when it is ready. It answers at once with `job_id`, and the work goes on: usually a few seconds, minutes when a live conversation holds the GPU. The outcome arrives by itself, with the new layer’s id; do not wait or ask again, and tell the person it has started. The picture is placed like any Library picture (no larger than half the artboard, centred), as one undo step, on the artboard named, else the selection’s, else the one in view; `place: false` only adds it to the Library’s AI section. `shape` is artboard (the artboard’s own proportions, the default), square, landscape (3:2) or portrait (2:3); the longest side is always the model’s. Pictures are opaque: there is no transparent background. It is made with the AI section’s reference pictures (add-picture-reference), or with `references` when given: the selection or an artboard drawn as it is now, Library pictures and characters, each with its role (character, location, style, costume, prop); with two or more the engine makes a smaller picture, about one megapixel. If the graphic is closed first the picture is not placed, and is in the AI section (browse-library, section ai). Refused when the room’s limit of pictures at once is reached. (Library panel › AI: the prompt, the Shape menu and Generate) It starts a job that takes about a few seconds; minutes when a live conversation holds the GPU: the call returns once the job has started, and the job is done only when its status says complete.",
+          "effect": "job",
+          "input": {
+            "additionalProperties": false,
+            "properties": {
+              "artboard_id": {
+                "description": "The artboard, by id; may be left out when the board has exactly one",
+                "type": "string",
+                "x-ref": [
+                  "document/artboards"
+                ]
+              },
+              "place": {
+                "description": "False to make it without placing it",
+                "type": "boolean"
+              },
+              "prompt": {
+                "description": "What the picture shows, in plain words",
+                "minLength": 1,
+                "type": "string"
+              },
+              "references": {
+                "description": "Pictures the new picture is made with, each with its role: what the AI section’s references are, given here instead. Left out, the AI section’s references are used (list-generations lists them). No more than the engine takes (its limit, refused past it)",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "artboard_id": {
+                      "description": "With from artboard: which; left out, the one being worked on",
+                      "type": "string",
+                      "x-ref": [
+                        "document/artboards"
+                      ]
+                    },
+                    "character_id": {
+                      "description": "With from character: its id, from list-characters",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "selection (the selected objects as the room draws them now), artboard (an artboard as it is drawn now), library (a Library picture, by section and library_id), character (a character, by character_id from list-characters)",
+                      "enum": [
+                        "selection",
+                        "artboard",
+                        "library",
+                        "character"
+                      ],
+                      "type": "string"
+                    },
+                    "library_id": {
+                      "description": "With from library: the picture’s id, from browse-library",
+                      "type": "string"
+                    },
+                    "role": {
+                      "description": "What the picture is for, said to the engine with it: character (keep this character), location (the place), style (the look), costume (what is worn), prop (an object), other (nothing more). Left out: character for a character, other for anything else",
+                      "enum": [
+                        "character",
+                        "location",
+                        "style",
+                        "costume",
+                        "prop",
+                        "other"
+                      ],
+                      "type": "string"
+                    },
+                    "section": {
+                      "description": "With from library: the picture’s section",
+                      "enum": [
+                        "uploads",
+                        "photos",
+                        "textures",
+                        "ai"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "seed": {
+                "description": "The same seed, prompt and shape make the same picture; left out, each is new",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "shape": {
+                "description": "Its proportions; artboard when left out",
+                "enum": [
+                  "artboard",
+                  "square",
+                  "landscape",
+                  "portrait"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object"
+          }
+        }
+      ]
+    }
+  ]
+}

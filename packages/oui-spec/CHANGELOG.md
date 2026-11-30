@@ -1,5 +1,42 @@
 # oui-spec
 
+## 0.19.0
+
+### Minor Changes
+
+- An index line says what its action takes whole, tersely, so the model runs a room action without describing it first. An index over its limit says inputs in outline before it leaves anything else out.
+
+  studio-api's PA evals for Image and Vector Studio (#814) described room actions before running them, on every model, because their lines left inputs out or said them in outline. Image Studio's lens blur said `focusPoint?: list, +1 more`, and generate-image said `references?: list`. Vector Studio's generate-picture said `references?: list, +2 more`, and add-picture-reference said `+3 more`. Each describe is one more call, and each call re-sends the whole page (about 26k input tokens).
+
+  - oui-spec (§7.3.8): an index entry's `inputWhole` (`summarizeInputWhole`) says what the action takes whole, where `input` leaves some of it out or says it in outline. It is as terse as the line:
+    - every property, required ones first, a text by its name alone;
+    - a list as its item in brackets and how many: `[px]×2`, `[{from: selection|library; role?}]×≤10`;
+    - an object by its first 8 fields, one level deep;
+    - a number with a range or a unit by them alone: `0–1 fraction`;
+    - a choice by its first values, as `input` says them;
+    - a file by its first 4 media types.
+    - It is at most 400 characters (`INDEX_WHOLE_INPUT_CHARS`).
+    - It is carried only where it then says everything except a long choice's other values: never with `+N more`, `object(N)`, `one of N`, a bare list or object, or a cut line. `input` is unchanged.
+  - agent-worker:
+    - A line gives `inputWhole` in place of `input`.
+    - Over the index's 60,000 characters, lines first go back to `input`, the lines that save most first, across the page. Only then are descriptions left out, then choices said by values, then surfaces listed by id. No budget is raised.
+    - `indexFit(page, max)` returns the text and how far it went (`IndexFitStep`: `whole`, `inputs`, `compact`, `choices`, `ids`). `indexText(page, Infinity, { whole: false })` gives every line in outline, the floor that a product's check of a page holds to the limit. Turn usage reports `ui.indexStep`.
+    - A list named inside an object's braces is still found as a list the line names, and "row" alone stays the line's own list only.
+    - The rule: only a bare "object" or "list", "object(N)", "one of N" or "+N more" sends the model to the definition. A list reads as `[item]×N`.
+  - agent-evals: the five actions as studio-ui's build declares them (studio-api #814's page). Their lines say every input, and a turn on Vector Studio runs generate-picture with its reference inline, describing nothing, with the same page index on every step.
+
+  Measured on studio-ui #995's generated manifest (feat/adr0351-p3-image-studio), with its `pa-index-budget.mjs`. Figures are before → this release, unfitted, against the 60,000 limit:
+
+  | Route                                    | Before | After  |
+  | ---------------------------------------- | ------ | ------ |
+  | `/image/:imageId`                        | 57,641 | 62,468 |
+  | `/motion/:kind/:itemId`                  | 57,698 | 57,843 |
+  | `/media-projects/:mediaProjectId/editor` | 55,810 | 58,900 |
+  | `/documents/:documentId`                 | 39,055 | 42,803 |
+  | `/vector/:boardId`                       | 35,112 | 37,459 |
+  - On `/image/:imageId`, the model is given 59,978 at step `inputs`. 14 of Image Studio's 102 whole lines are said in outline, the longest; lens blur and generate-image stay whole. Every description and choice is kept.
+  - The floor (every input in outline) is 57,641, as before.
+
 ## 0.18.0
 
 ### Minor Changes
