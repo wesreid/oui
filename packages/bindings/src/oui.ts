@@ -469,15 +469,18 @@ export interface PageStateRow {
  * `MAX_DESCRIBED_OPTIONS` keeps that many values, and the row's current value
  * if it is not among them, and says how many it leaves out. A language picker's
  * hundreds of options would otherwise fill the page state the assistant reads.
- * The row's tool still takes, and validates against, every value.
+ * Its options' titles (`x-enum-titles`) are left out: its description names
+ * them, and the page state is read on every step. The row's tool still takes,
+ * and validates against, every value.
  */
 export function summarisedSchema(schema: JsonSchema, value?: unknown): JsonSchema {
   const values = schema.enum;
-  if (!values || values.length <= MAX_DESCRIBED_OPTIONS) return schema;
+  const { 'x-enum-titles': titles, ...rest } = schema;
+  if (!values || values.length <= MAX_DESCRIBED_OPTIONS) return titles ? rest : schema;
   const kept = values.slice(0, MAX_DESCRIBED_OPTIONS);
   const current = values.find(v => v === value);
   const shown = current !== undefined && !kept.includes(current) ? [...kept, current] : kept;
-  return { ...schema, enum: shown, 'x-enum-omitted': values.length - shown.length };
+  return { ...rest, enum: shown, 'x-enum-omitted': values.length - shown.length };
 }
 
 /**

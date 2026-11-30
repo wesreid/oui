@@ -1,5 +1,5 @@
 {
-  "buildId": "7fc78138d45b33b3",
+  "buildId": "97435450df5c9c90",
   "surfaces": [
     {
       "actions": [
@@ -17,7 +17,11 @@
                   "cash",
                   "margin"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "Cash",
+                  "Margin"
+                ]
               }
             },
             "required": [
@@ -108,7 +112,11 @@
                   "ticket",
                   "orders"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "Ticket",
+                  "Open orders"
+                ]
               }
             },
             "required": [
@@ -141,7 +149,11 @@
                   "buy",
                   "sell"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "Buy",
+                  "Sell"
+                ]
               }
             },
             "required": [

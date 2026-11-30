@@ -1,5 +1,5 @@
 {
-  "buildId": "21edb0412d128cda",
+  "buildId": "21a0b0c26ac00a93",
   "surfaces": [
     {
       "actions": [
@@ -76,7 +76,12 @@
                   "eu",
                   "jp"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "United States",
+                  "Europe",
+                  "Japan"
+                ]
               }
             },
             "required": [
@@ -280,7 +285,12 @@
                     "energy",
                     "health"
                   ],
-                  "type": "string"
+                  "type": "string",
+                  "x-enum-titles": [
+                    "Technology",
+                    "Energy",
+                    "Health care"
+                  ]
                 },
                 "type": "array",
                 "uniqueItems": true
@@ -316,7 +326,11 @@
                   "volume",
                   "change"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "Volume",
+                  "Change"
+                ]
               }
             },
             "required": [
@@ -379,7 +393,11 @@
                   "results",
                   "history"
                 ],
-                "type": "string"
+                "type": "string",
+                "x-enum-titles": [
+                  "Results",
+                  "History"
+                ]
               }
             },
             "required": [

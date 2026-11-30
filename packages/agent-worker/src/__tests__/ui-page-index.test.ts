@@ -27,6 +27,8 @@ import {
   rowListsOf,
   sharedListNote,
   sharedListStart,
+  withChoices,
+  isSurfaceIndex,
   type HeldDefinitions,
   type PageSurface,
 } from '../ui/page-index.js';
@@ -517,5 +519,70 @@ describe('a row of the line’s own list, said once for the surface', () => {
     expect(text).toContain(sharedPrefixNote('storyboard_editor_storyboard_'));
     expect(text).toContain(ownRowNote('state/lists/editor.storyboard.'));
     expect(text).toContain('- shot_points_add_region: Sets shot.points.add-region. (item: row)');
+  });
+});
+
+describe('a choice whose options have titles, said on its line', () => {
+  // Music Studio's Section choice, whose options the page gives at run time.
+  const studio: OUISurface = {
+    id: 'page:MusicStudioWindow',
+    name: 'Music Studio Window',
+    description: 'A song',
+    actions: [
+      {
+        id: 'daw_generate_section',
+        description: 'Put the range over one of the clip’s sections.',
+        input: {
+          type: 'object',
+          required: ['value'],
+          properties: {
+            value: {
+              type: 'string',
+              enum: ['a0', 'a1', 'a2', 'a3', 'a4'],
+              'x-enum-titles': ['Verse · 0:00–0:19', 'Chorus · 0:19–0:38', 'Verse 2 · 0:38–0:57', 'Chorus 2 · 0:57–1:16', 'Outro · 1:16–1:30'],
+            },
+            keep: { type: 'boolean' },
+          },
+        },
+      },
+    ],
+  };
+  const entry = surfaceIndex(studio).index[0];
+
+  it('says the choice by its options in place of its values, the rest of the line as it was', () => {
+    expect(entry.input).toBe('value: a0|a1|a2|a3|…(5), keep?: boolean');
+    expect(indexLine(entry)).toBe(
+      '- daw_generate_section: Put the range over one of the clip’s sections. (value: a0 = Verse · 0:00–0:19 | a1 = Chorus · 0:19–0:38 | ' +
+        'a2 = Verse 2 · 0:38–0:57 | a3 = Chorus 2 · 0:57–1:16 | a4 = Outro · 1:16–1:30, keep?: boolean)',
+    );
+    // An optional choice is found by its name; a property the line left out stays out.
+    expect(withChoices('value?: a|b, +2 more', { value: 'a = A | b = B', other: 'x = X' })).toBe('value?: a = A | b = B, +2 more');
+    expect(withChoices('none', { value: 'a = A' })).toBe('none');
+    expect(indexLine(entry, '', '', '', true, false)).toBe(
+      '- daw_generate_section: Put the range over one of the clip’s sections. (value: a0|a1|a2|a3|…(5), keep?: boolean)',
+    );
+  });
+
+  it('refuses an index whose choices are not lines of text', () => {
+    const index = surfaceIndex(studio);
+    expect(isSurfaceIndex(index)).toBe(true);
+    expect(isSurfaceIndex({ ...index, index: [{ ...entry, choices: { value: 3 } }] })).toBe(false);
+  });
+
+  it('says choices by their values alone to fit, before any surface is listed by id', () => {
+    const many: PageSurface = {
+      ...pageFromIndex([surfaceIndex(studio)])[0],
+      index: Array.from({ length: 40 }, (_, i) => ({ ...entry, id: `choice_${i}` })),
+    };
+    const whole = indexText([many], Infinity);
+    expect(whole).toContain('a1 = Chorus · 0:19–0:38');
+    const compactOnly = indexText([many], whole.length - 1);
+    expect(compactOnly).toContain(COMPACT_LINES_NOTE);
+    expect(compactOnly).toContain('a1 = Chorus · 0:19–0:38');
+    const plain = indexText([many], compactOnly.length - 1);
+    expect(plain).not.toContain('Chorus');
+    expect(plain).toContain(' (value: a0|a1|a2|a3|…(5), keep?: boolean)\n');
+    expect(plain).not.toContain('listed by id only');
+    expect(indexText([many], plain.length - 1)).toContain('listed by id only');
   });
 });

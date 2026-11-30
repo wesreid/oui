@@ -295,3 +295,35 @@ describe('toolInputProblems', () => {
     }
   });
 });
+
+describe('a choice’s options’ titles, for the assistant’s index', () => {
+  const SECTIONS = [
+    { value: 'a0', title: 'Verse · 0:00–0:19' },
+    { value: 'a1', title: 'Chorus · 0:19–0:38' },
+  ];
+
+  it('are carried in the enum’s order, the first twenty, when a title says more than its value', () => {
+    const value = deriveInputSchema('choice', { options: SECTIONS }).properties!.value!;
+    expect(value.enum).toEqual(['a0', 'a1']);
+    expect(value['x-enum-titles']).toEqual(['Verse · 0:00–0:19', 'Chorus · 0:19–0:38']);
+    const clearable = deriveInputSchema('choice', { options: SECTIONS, clearable: true }).properties!.value!;
+    expect(clearable.enum).toEqual(['a0', 'a1', null]);
+    expect(clearable['x-enum-titles']).toEqual(['Verse · 0:00–0:19', 'Chorus · 0:19–0:38']);
+    const many = Array.from({ length: 30 }, (_, i) => ({ value: `v${i}`, title: `Option ${i}` }));
+    expect(deriveInputSchema('choice', { options: many }).properties!.value!['x-enum-titles']).toHaveLength(MAX_DESCRIBED_OPTIONS);
+    expect(deriveInputSchema('multi-choice', { options: SECTIONS }).properties!.value!.items!['x-enum-titles']).toEqual([
+      'Verse · 0:00–0:19',
+      'Chorus · 0:19–0:38',
+    ]);
+    expect(deriveInputSchema('tabs', { options: SECTIONS }).properties!.value!['x-enum-titles']).toHaveLength(2);
+  });
+
+  it('are left out where every title is its value, and never change what a value may be', () => {
+    expect(deriveInputSchema('choice', { options: [{ value: 'bar', title: 'bar' }] }).properties!.value!).not.toHaveProperty('x-enum-titles');
+    const live = deriveInputSchema('choice', { options: SECTIONS }).properties!.value!;
+    expect(isNarrowing(live, { type: 'string' })).toBe(true);
+    expect(validateValue(live, 'a1')).toBeNull();
+    expect(validateValue(live, 'Chorus · 0:19–0:38')).not.toBeNull();
+    expect(toolInputProblems(deriveInputSchema('choice', { options: SECTIONS }))).toEqual([]);
+  });
+});

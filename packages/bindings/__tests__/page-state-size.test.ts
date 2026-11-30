@@ -43,9 +43,14 @@ describe('a long enum in the page state', () => {
     expect(validateValue(full.valueSchema!, 'lang_647')).toBeNull();
   });
 
-  it('leaves a short enum, and a schema without one, as it is', () => {
+  it('leaves a short enum, and a schema without one, as it is, but for its titles, which its description names', () => {
     const short = deriveValueSchema('choice', { options: LANGUAGES.slice(0, MAX_DESCRIBED_OPTIONS) })!;
-    expect(summarisedSchema(short, 'lang_3')).toBe(short);
+    expect(short['x-enum-titles']).toHaveLength(MAX_DESCRIBED_OPTIONS);
+    const { 'x-enum-titles': _titles, ...withoutTitles } = short;
+    expect(summarisedSchema(short, 'lang_3')).toEqual(withoutTitles);
+    expect(summarisedSchema(languageRow('lang_3').valueSchema!, 'lang_3')).not.toHaveProperty('x-enum-titles');
+    const untitled = deriveValueSchema('choice', { options: [{ value: 'a', title: 'a' }] })!;
+    expect(summarisedSchema(untitled, 'a')).toBe(untitled);
     const range = deriveValueSchema('number', { min: 0, max: 1 })!;
     expect(summarisedSchema(range, 0.5)).toBe(range);
   });
@@ -90,7 +95,9 @@ describe('a list’s rows that take the same value', () => {
     const other = { ...row('c', 't1'), valueSchema: deriveValueSchema('number', { min: 0, max: 1 }) };
     const state = pageState([row('a', 't1'), other]);
     const [first, second] = state.lists['form.shot.transition'];
-    expect(first.schema).toEqual(schema);
+    // Without its options' titles, which its description names.
+    const { 'x-enum-titles': _titles, ...untitled } = schema!;
+    expect(first.schema).toEqual(untitled);
     expect(second.schema).toEqual(deriveValueSchema('number', { min: 0, max: 1 }));
   });
 

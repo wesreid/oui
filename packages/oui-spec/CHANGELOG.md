@@ -1,5 +1,21 @@
 # oui-spec
 
+## 0.18.0
+
+### Minor Changes
+
+- An index line names a choice's options by value and title, so the model chooses without describing first.
+
+  A choice whose options a page gives at run time (Music Studio's Section: `a1` is "Chorus · 0:19–0:38") had an index line of its values alone (`value: a0|a1|a2|a3`), or `value: one of 4` for a union of titled constants, and every model described the action before choosing: one more call, each re-sending the whole page (about 26.7k input tokens; studio-api's "repaint the chorus with these words" took 4–5 calls where 3 do).
+
+  - contract: `x-enum-titles` on a JSON Schema, the titles of an `enum`'s first values, in its order.
+  - bindings: a choice, tabs or multi-choice control whose options' titles say more than their values carries them (`x-enum-titles`, the first 20, as its description names them), live and in the generated manifest. The page state's row schemas leave them out (their description names them).
+  - oui-spec (§7.3.8): an index entry's `choices` says each titled choice it takes in one line, by property: `a0 = Verse · 0:00–0:19 | a1 = Chorus · 0:19–0:38 | +3 more`, the first 8 options (`INDEX_CHOICE_OPTIONS`), each title at most 32 characters (`INDEX_CHOICE_TITLE_CHARS`, cut with "…"), `null | ` first when it may be left empty. From `x-enum-titles` or a union of titled constants (`choiceOptions`, `inputChoices`, `indexChoicesLine`). A union of constants is said by its values, as an enum is, never as "one of N". `input` is unchanged, at most 120 characters.
+  - agent-worker: an index line says a choice by its `choices` line in place of its values (`withChoices`). Over the index's 60,000 characters, choices are said by their values alone after descriptions are left out and before any surface is listed by id. The rule of working from the index says how a choice's options read. The index changes only when a choice's options do, so the page's block is read from the cache step after step.
+  - agent-evals: the Music Studio fixture of studio-api's suite, through a whole turn: the chorus chosen from the index line, no describe, three acting calls, and the same page index on every step.
+
+  Measured on that fixture (`music-repaint-chorus-words`): the model's index 1,198 → 1,451 characters (+253 for the Task's 7 options and the Section's 4).
+
 ## 0.17.2
 
 ### Patch Changes

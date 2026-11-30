@@ -43,7 +43,8 @@ function isIndexEntry(value: unknown): value is OUIActionIndexEntry {
     typeof value.id === 'string' &&
     typeof value.description === 'string' &&
     typeof value.input === 'string' &&
-    typeof value.definitionHash === 'string'
+    typeof value.definitionHash === 'string' &&
+    (value.choices === undefined || (isRecord(value.choices) && Object.values(value.choices).every((line) => typeof line === 'string')))
   );
 }
 
@@ -263,14 +264,45 @@ function withoutListStart(input: string, start: string): string {
 }
 
 /**
+ * An input with each choice that has titled options (an entry's `choices`, oui-spec `inputChoices`)
+ * said by its options, value and title, in place of its values alone: `value: a1 = Chorus · 0:19–0:38 |
+ * a2 = Bridge · 0:38–0:57 | +3 more` for `value: a0|a1|a2|a3|…(7)`. A choice whose options a page gives
+ * at run time (a song's sections, its clips) has values that name nothing a person said, so the model
+ * described its action before choosing, on every turn that used it: one more call, each re-sending the
+ * whole page. A property the line left out ("+N more") stays out.
+ */
+export function withChoices(input: string, choices: OUIActionIndexEntry['choices']): string {
+  if (!choices || input === 'none') return input;
+  return input
+    .split(', ')
+    .map((part) => {
+      const at = part.indexOf(': ');
+      if (at < 0) return part;
+      const said = part.slice(0, at);
+      const line = choices[said.endsWith('?') ? said.slice(0, -1) : said];
+      return line === undefined ? part : `${said}: ${line}`;
+    })
+    .join(', ');
+}
+
+/**
  * One action on a line, as the model reads the index: its id, what it does, and
  * in brackets what it takes and what calling it involves. An index is hundreds
  * of these. No brackets: it takes nothing. A surface that says once, in its
  * heading, the start its action ids or its lines' lists share gives each line
- * the rest (`sharedPrefix`, `listStart`).
+ * the rest (`sharedPrefix`, `listStart`). A choice with titled options is said
+ * by them (`withChoices`) unless `withOptions` is false, as an index over its
+ * budget says it before it lists a surface by id only.
  */
-export function indexLine(entry: OUIActionIndexEntry, sharedPrefix = '', listStart = '', ownStart = '', withDescription = true): string {
-  const input = shortInput(entry.input);
+export function indexLine(
+  entry: OUIActionIndexEntry,
+  sharedPrefix = '',
+  listStart = '',
+  ownStart = '',
+  withDescription = true,
+  withOptions = true,
+): string {
+  const input = withOptions ? withChoices(shortInput(entry.input), entry.choices) : shortInput(entry.input);
   const notes = [
     entry.input === 'none'
       ? ''
@@ -432,6 +464,22 @@ export function indexText(page: readonly PageSurface[], maxChars: number = DEFAU
     if (compact.length >= entry.text.length) continue;
     total += compact.length - entry.text.length;
     entry.text = compact;
+  }
+  // Then their choices are said by their values alone (`withChoices`): a line that says what it takes
+  // still runs without a describe where the values say enough, and an id alone never does.
+  for (const { entry } of shortestFirst) {
+    if (total <= maxChars) break;
+    const s = entry.surface;
+    if (!s.index.some((a) => a.choices)) continue;
+    const ownStart = fold ? ownListStart(s, entry.prefix) : '';
+    const listStart = fold ? foldedListStart(s, entry.prefix, ownStart) : '';
+    const plain = [
+      surfaceHeading(s, entry.prefix, listStart, ownStart, true),
+      ...s.index.map((a) => indexLine(a, entry.prefix, listStart, ownStart, false, false)),
+    ].join('\n');
+    if (plain.length >= entry.text.length) continue;
+    total += plain.length - entry.text.length;
+    entry.text = plain;
   }
   for (const { entry } of shortestFirst) {
     if (total <= maxChars) break;

@@ -94,10 +94,11 @@ describe('no setting: the rules are the earlier release’s, byte for byte', () 
     // The hash of the prompt for this persona, pinned so a change to any rule is a deliberate one: agent SDK
     // 0.40.0's (8eabd0ee…, 17,234 characters) until the index line said what each input is (0.47.0, 4d6e661f…, 17,652),
     // then where a room's choices made at run time are read (0.48.0, 6872c61a…, 17,644), then what "row" alone is
-    // (0.49.0): its one rule of working from the index is the only change; then that it changes only the
-    // items the user means, of the kind they are looking at (0.50.0).
-    expect(sha256(withNarration())).toBe('fa8515dbcffe64d152a89bf3fd62f6c4d7268d6da22b2075e72903d6ef4e2758');
-    expect(withNarration()).toHaveLength(18_732);
+    // (0.49.0, 3f32e810…, 17,721): its one rule of working from the index is the only change; then that it changes
+    // only the items the user means, of the kind they are looking at (0.50.0, fa8515db…, 18,732); then how a line
+    // says a choice's options by value and title (0.51.0), in its one rule of working from the index.
+    expect(sha256(withNarration())).toBe('87e0fd2ed1fce62631f323cc0bbd4d001cc6a2284bd7d8845fb03727db1598e1');
+    expect(withNarration()).toHaveLength(18_850);
   });
 
   it.each(COMMUNICATION_STYLES)('the %s preset’s rules are the earlier release’s with no narration and with brief', (preset) => {

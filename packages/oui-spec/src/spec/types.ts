@@ -21,6 +21,8 @@ export type JSONSchema = {
   anyOf?: JSONSchema[];
   allOf?: JSONSchema[];
   const?: unknown;
+  /** The titles of an `enum`'s first values, in its order (`x-enum-titles` of the OUI contract). */
+  "x-enum-titles"?: string[];
   minimum?: number;
   maximum?: number;
   minLength?: number;
@@ -231,6 +233,12 @@ export interface OUIActionIndexEntry {
   maxDurationMs?: number;
   /** What it takes, in one line (`summarizeInput`): "none", "value: number 0–100", "clipId, start?, +4 more". */
   input: string;
+  /**
+   * The options of each choice it takes whose options have titles (`choiceOptions`), by the
+   * input property, in one line each (`indexChoicesLine`): `a1 = Chorus · 0:19–0:38 | a2 = Bridge ·
+   * 0:38–0:57 | +3 more`. Absent when no choice it takes has titles that say more than its values.
+   */
+  choices?: Record<string, string>;
   /**
    * A hash of the full definition: a fetched definition is good until this
    * changes. Opaque to a reader, which only compares it with the same action's

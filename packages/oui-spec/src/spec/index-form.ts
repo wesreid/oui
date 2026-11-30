@@ -25,6 +25,14 @@ export const INDEX_INPUT_CHARS = 120;
 export const INDEX_INPUT_PROPERTIES = 6;
 /** How many of an enum's values a line shows before it says how many there are. */
 const INDEX_ENUM_VALUES = 4;
+/**
+ * How many of a choice's options an entry's `choices` names by value and title
+ * (`indexChoicesLine`) before "+N more": a song's sections, a document's types. The
+ * model reads them on every step, so a picker of hundreds is never listed whole.
+ */
+export const INDEX_CHOICE_OPTIONS = 8;
+/** The longest title an option keeps in `choices`: a longer one is cut, ending in "…". */
+export const INDEX_CHOICE_TITLE_CHARS = 32;
 
 /** The surface id the runtime itself answers (§7.3.10). No surface may be defined with it. */
 export const OUI_RUNTIME_SURFACE = "oui";
@@ -133,6 +141,123 @@ export function constantOf(
   return schema.enum?.length === 1 ? schema.enum[0] : undefined;
 }
 
+/** Whether a schema is one constant and nothing else a value must be: a choice's option, its title and words aside. */
+function isConstantOnly(schema: JSONSchema): boolean {
+  return (
+    constantOf(schema) !== undefined &&
+    !schema.properties &&
+    !schema.items &&
+    !unionOf(schema)
+  );
+}
+
+/**
+ * The members of a union of constants, its `null` member aside: a choice written as
+ * `oneOf: [{ const: "a1", title: "Chorus" }, …]`. Null when the schema is no such union.
+ */
+function constantMembers(schema: JSONSchema): JSONSchema[] | null {
+  const union = unionOf(schema);
+  if (!union) return null;
+  const members = union.filter(
+    (m) => !(typeOf(m) === "null" && constantOf(m) === undefined),
+  );
+  if (members.length === 0 || members.length < union.length - 1) return null;
+  return members.every(isConstantOnly) ? members : null;
+}
+
+/** One option of a choice: its value, and the title a person reads it by when it has one. */
+export interface ChoiceOption {
+  value: string | number | boolean;
+  title?: string;
+}
+
+/**
+ * A choice's options with their titles, when a title says something its value does not: a
+ * union of titled constants (`oneOf: [{ const: "a1", title: "Chorus · 0:19–0:38" }, …]`), or an
+ * `enum` with `x-enum-titles` (the titles of its first values, in order), as a choice whose
+ * options a page gives at run time declares them. A list of choices gives its items'. Null for
+ * any other schema, and for options whose titles are only their values.
+ */
+export function choiceOptions(schema: JSONSchema): ChoiceOption[] | null {
+  if (
+    schema.type === "array" ||
+    (!schema.enum && !unionOf(schema) && schema.items)
+  )
+    return schema.items ? choiceOptions(schema.items) : null;
+  let options: ChoiceOption[];
+  const constants = constantMembers(schema);
+  if (constants) {
+    options = constants.map((m) => ({
+      value: constantOf(m) as ChoiceOption["value"],
+      ...(typeof m.title === "string" ? { title: m.title } : {}),
+    }));
+  } else if (schema.enum && Array.isArray(schema["x-enum-titles"])) {
+    const titles = schema["x-enum-titles"];
+    options = schema.enum.flatMap((value, i) => {
+      if (value === null) return [];
+      const title = titles[i];
+      return [{ value, ...(typeof title === "string" ? { title } : {}) }];
+    });
+  } else return null;
+  const titled = options.some(
+    (o) => o.title !== undefined && o.title.trim() !== String(o.value),
+  );
+  return titled ? options : null;
+}
+
+/** Whether a choice may also be left empty: `null` among its values or its types, or a `null` member. */
+function allowsNull(schema: JSONSchema): boolean {
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  return (
+    types.includes("null") ||
+    (schema.enum as unknown[] | undefined)?.includes(null) === true ||
+    (unionOf(schema)?.some((m) => typeOf(m) === "null") ?? false)
+  );
+}
+
+/**
+ * A choice's options in one line, as an entry's `choices` says them: each by its value and
+ * title (`a1 = Chorus · 0:19–0:38`, the title alone where it is the value), the first
+ * `INDEX_CHOICE_OPTIONS`, each title at most `INDEX_CHOICE_TITLE_CHARS` characters, parted by
+ * " | ", then "+N more" for the rest; "null | " before them when it may be left empty.
+ */
+export function indexChoicesLine(
+  options: readonly ChoiceOption[],
+  nullable = false,
+): string {
+  const named = (o: ChoiceOption) => {
+    const title = o.title?.replace(/\s+/g, " ").trim();
+    return !title || title === String(o.value)
+      ? String(o.value)
+      : `${String(o.value)} = ${clip(title, INDEX_CHOICE_TITLE_CHARS)}`;
+  };
+  const shown = options.slice(0, INDEX_CHOICE_OPTIONS).map(named);
+  const more = options.length - shown.length;
+  return [
+    ...(nullable ? ["null"] : []),
+    ...shown,
+    ...(more > 0 ? [`+${more} more`] : []),
+  ].join(" | ");
+}
+
+/**
+ * The titled choices an action's input takes, by property (`choiceOptions`, `indexChoicesLine`): what
+ * an index entry carries as `choices`. Null when it takes none.
+ */
+export function inputChoices(
+  schema: JSONSchema | undefined,
+): Record<string, string> | null {
+  const properties = schema?.properties;
+  if (!properties) return null;
+  const choices: Record<string, string> = {};
+  for (const [name, property] of Object.entries(properties)) {
+    const options = choiceOptions(property);
+    if (options)
+      choices[name] = indexChoicesLine(options, allowsNull(property));
+  }
+  return Object.keys(choices).length > 0 ? choices : null;
+}
+
 /**
  * The list whose rows a value names, when its schema says: `x-row-of` (a
  * control's rows, `state/lists/<control id>`), or `x-ref` (an `x-rows` list,
@@ -170,6 +295,17 @@ function valueSummary(schema: JSONSchema, inline = true): string {
   if (rows) return `row of ${rows}`;
   const constant = constantOf(schema);
   if (constant !== undefined && !schema.enum) return JSON.stringify(constant);
+  // A union of constants is a choice, said by its values as an enum is: "one of 7" named none of them.
+  const constants = constantMembers(schema);
+  if (constants) {
+    const values = constants.map((m) => String(constantOf(m)));
+    const shown = values.slice(0, INDEX_ENUM_VALUES).join("|");
+    const said =
+      values.length > INDEX_ENUM_VALUES
+        ? `${shown}|…(${values.length})`
+        : shown;
+    return constants.length < unionOf(schema)!.length ? `null|${said}` : said;
+  }
   if (schema.enum) {
     const shown = schema.enum.slice(0, INDEX_ENUM_VALUES).map(String).join("|");
     return schema.enum.length > INDEX_ENUM_VALUES
@@ -410,6 +546,7 @@ export function definitionHash(action: OUIAction): string {
 
 /** An action's index entry (§7.3.8). */
 export function indexEntry(action: OUIAction): OUIActionIndexEntry {
+  const choices = inputChoices(action.input);
   return {
     id: action.id,
     ...(action.title ? { title: action.title } : {}),
@@ -426,6 +563,7 @@ export function indexEntry(action: OUIAction): OUIActionIndexEntry {
       ? { maxDurationMs: action.polling.maxDurationMs }
       : {}),
     input: summarizeInput(action.input),
+    ...(choices ? { choices } : {}),
     definitionHash: definitionHash(action),
   };
 }

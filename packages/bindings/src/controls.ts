@@ -133,6 +133,18 @@ export function choicesLine(options: readonly ControlOption[], current?: unknown
   return [...listed.map(named), ...(more > 0 ? [`and ${more} more`] : [])].join('; ');
 }
 
+/**
+ * The titles of a choice's first options, as its schema carries them (`x-enum-titles`, in its
+ * enum's order), when one says something its value does not: a song's sections (`a1` is "Chorus ·
+ * 0:19–0:38"). The assistant's index of the page names a choice's options by them, so it chooses
+ * without first asking for the action's definition, whose description names the same options in
+ * prose. The first `MAX_DESCRIBED_OPTIONS`, as the description names them.
+ */
+function enumTitles(options: readonly ControlOption[]): { 'x-enum-titles'?: string[] } {
+  const named = options.slice(0, MAX_DESCRIBED_OPTIONS);
+  return named.some(o => o.title !== String(o.value)) ? { 'x-enum-titles': named.map(o => o.title) } : {};
+}
+
 export function describeOption(option: ControlOption): string {
   const named = String(option.value) === option.title ? option.title : `${option.value} = ${option.title}`;
   const meaning = option.description?.trim();
@@ -189,6 +201,7 @@ export function deriveValueSchema(kind: AnyControlKind, props: SchemaProps = {})
         items: {
           type: values.every(v => typeof v === 'number') && values.length > 0 ? 'number' : 'string',
           ...(values.length ? { enum: values } : {}),
+          ...enumTitles(options),
         },
         uniqueItems: true,
       };
@@ -210,6 +223,7 @@ export function deriveValueSchema(kind: AnyControlKind, props: SchemaProps = {})
           (unnamed > 0 ? `; and ${unnamed} more, any of which may be chosen` : ''),
         // Options given live are the whole choice, even when none is left: an empty enum, not a free string.
         ...(props.options ? { enum: props.clearable ? [...values, null] : values } : {}),
+        ...enumTitles(options),
       };
       if (props.clearable) {
         return { ...schema, type: [schema.type as 'string' | 'number', 'null'] };
