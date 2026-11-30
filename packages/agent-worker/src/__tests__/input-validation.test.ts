@@ -184,3 +184,45 @@ describe('createToolInputValidator', () => {
     expect(result.ok ? '' : result.errors[0]).toMatch(/^this tool's input schema is invalid/);
   });
 });
+
+describe('a choice answered by name (OUI spec §4.3)', () => {
+  const languages = Array.from({ length: 646 }, (_, i) => ({ value: `l${i}`, title: `Language ${i}` }));
+  languages[400] = { value: 'hi', title: 'Hindi' };
+  const schema = {
+    type: 'object',
+    properties: {
+      value: {
+        type: 'string',
+        enum: languages.map((l) => l.value),
+        'x-enum-titles': languages.map((l) => l.title),
+      },
+      tags: { type: 'array', items: { type: 'string', enum: ['Draft', 'Final'] } },
+    },
+    additionalProperties: false,
+  };
+  const validate = createToolInputValidator(schema);
+
+  it('takes an option past the first twenty by its title, as its value', () => {
+    expect(validate({ value: 'Hindi' })).toEqual({ ok: true, value: { value: 'hi' } });
+    expect(validate({ value: 'HI' })).toEqual({ ok: true, value: { value: 'hi' } });
+  });
+
+  it('takes a value in another case, in a list too', () => {
+    expect(validate({ tags: ['draft', 'FINAL'] })).toEqual({ ok: true, value: { tags: ['Draft', 'Final'] } });
+  });
+
+  it('refuses a name several options share, naming them, and an answer no option names', () => {
+    const shared = createToolInputValidator({
+      type: 'object',
+      properties: { value: { type: 'string', enum: ['b1', 'b2'], 'x-enum-titles': ['Liftoff', 'LIFTOFF'] } },
+    });
+    const refused = shared({ value: 'liftoff' });
+    expect(refused.ok).toBe(false);
+    expect(!refused.ok && refused.errors.join(' ')).toContain('b1 = Liftoff; b2 = LIFTOFF');
+    expect(validate({ value: 'Klingon' }).ok).toBe(false);
+  });
+
+  it('leaves an exact value as it is', () => {
+    expect(validate({ value: 'l3' })).toEqual({ ok: true, value: { value: 'l3' } });
+  });
+});

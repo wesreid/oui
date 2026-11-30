@@ -16,7 +16,7 @@ import {
   type SurfaceForm,
   type SurfaceRuntime,
 } from 'oui-spec/core';
-import { sharedIdPrefix } from 'oui-spec/spec';
+import { ambiguousChoiceText, choiceValues, matchChoice, sharedIdPrefix, type ChoiceOption } from 'oui-spec/spec';
 
 import { choicesLine, deriveInputSchema, ITEM_PROPERTY, itemSchema, MAX_DESCRIBED_OPTIONS, PAGE_STATE_OBSERVATION_ID, uniqueRows } from './controls.js';
 
@@ -651,9 +651,15 @@ function controlAction(
           : fail('UNAVAILABLE', `"${reg.registration.title}" cannot be used right now`);
       }
       const valueSchema = rowValue(reg.registration);
+      // An option named rather than given by its value (its title, or its value in another case): its value.
+      const named = answeredChoice(reg.registration, valueSchema, params.value);
+      if ('ambiguous' in named) {
+        return fail('AMBIGUOUS_VALUE', `${reg.registration.title}: ${JSON.stringify(params.value)} names several options (${ambiguousChoiceText(named.ambiguous)}): give one's value`);
+      }
+      params = { ...params, value: named.value };
       if (valueSchema) {
         const problem = validateValue(valueSchema, params.value);
-        if (problem) return fail('INVALID_VALUE', `${reg.registration.title}: ${problem}`);
+        if (problem) return fail('INVALID_VALUE', `${reg.registration.title}: ${problem}${optionsLike(reg.registration, params.value)}`);
       }
       const result = await reg.registration.run({ value: params.value });
       // A press that started a job is followed through the job; any other that
@@ -662,6 +668,56 @@ function controlAction(
       return job ? settlingResult(action.id, result, timeoutMs, runs) : toHandlerResult(result);
     },
   };
+}
+
+/**
+ * A control's answer with each option it names by title, or by its value in another case, replaced
+ * by that option's value (`matchChoice`, OUI spec §4.3): from the control's live options, which
+ * carry every title, else from its value schema. A choice of several has each item matched.
+ */
+function answeredChoice(
+  registration: ControlRegistration,
+  schema: JsonSchema | null,
+  value: unknown,
+): { value: unknown } | { ambiguous: ChoiceOption[] } {
+  const options: readonly ChoiceOption[] | null =
+    registration.options?.map(o => ({ value: o.value, title: o.title })) ??
+    (schema ? choiceValues((schema.items ?? schema) as never) : null);
+  if (!options || options.length === 0) return { value };
+  const one = (answer: unknown): { value: unknown } | { ambiguous: ChoiceOption[] } => {
+    const match = matchChoice(options, answer);
+    return match ?? { value: answer };
+  };
+  if (registration.kind === 'multi-choice' && Array.isArray(value)) {
+    const items = value.map(one);
+    const unclear = items.find(i => 'ambiguous' in i);
+    return unclear ?? { value: items.map(i => (i as { value: unknown }).value) };
+  }
+  return one(value);
+}
+
+/** How many options a refused answer's closest are listed. */
+const CLOSEST_OPTIONS = 10;
+
+/**
+ * The options of a choice closest to an answer no option has, as a refusal names them: those whose
+ * value or title holds most of its words. A choice of hundreds (a line's language) names twenty in
+ * the page state; an answer that names none of the rest exactly is then shown the ones it meant.
+ */
+function optionsLike(registration: ControlRegistration, answer: unknown): string {
+  const options = registration.options;
+  if (!options || typeof answer !== 'string') return '';
+  const words = answer.toLocaleLowerCase('en').split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1);
+  if (words.length === 0) return '';
+  const scored = options
+    .map(o => {
+      const text = `${String(o.value)} ${o.title}`.toLocaleLowerCase('en');
+      return { o, score: words.filter(w => text.includes(w)).length };
+    })
+    .filter(s => s.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, CLOSEST_OPTIONS);
+  return scored.length ? `. Options like it: ${ambiguousChoiceText(scored.map(s => ({ value: s.o.value, title: s.o.title })))}` : '';
 }
 
 /**

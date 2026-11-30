@@ -130,19 +130,19 @@ export function choicesLine(options: readonly ControlOption[], current?: unknown
   const chosen = options.find(o => Object.is(o.value, current));
   const listed = chosen && !shown.includes(chosen) ? [...shown, chosen] : shown;
   const more = options.length - listed.length;
-  return [...listed.map(named), ...(more > 0 ? [`and ${more} more`] : [])].join('; ');
+  return [...listed.map(named), ...(more > 0 ? [`and ${more} more, any chosen by its value or its name`] : [])].join('; ');
 }
 
 /**
- * The titles of a choice's first options, as its schema carries them (`x-enum-titles`, in its
- * enum's order), when one says something its value does not: a song's sections (`a1` is "Chorus ·
- * 0:19–0:38"). The assistant's index of the page names a choice's options by them, so it chooses
- * without first asking for the action's definition, whose description names the same options in
- * prose. The first `MAX_DESCRIBED_OPTIONS`, as the description names them.
+ * The titles of a choice's options, as its schema carries them (`x-enum-titles`, in its enum's
+ * order), when one says something its value does not: a song's sections (`a1` is "Chorus ·
+ * 0:19–0:38"), a language's name (`hi` is "Hindi"). Every option's: an assistant may answer with
+ * the name it read (OUI spec §4.3, choices answered by name), and find an option past the first ones by its name in the
+ * definition. The page state, read on every step, leaves them out (`summarisedSchema`), and the
+ * index names a few.
  */
 function enumTitles(options: readonly ControlOption[]): { 'x-enum-titles'?: string[] } {
-  const named = options.slice(0, MAX_DESCRIBED_OPTIONS);
-  return named.some(o => o.title !== String(o.value)) ? { 'x-enum-titles': named.map(o => o.title) } : {};
+  return options.some(o => o.title !== String(o.value)) ? { 'x-enum-titles': options.map(o => o.title) } : {};
 }
 
 export function describeOption(option: ControlOption): string {
@@ -220,7 +220,9 @@ export function deriveValueSchema(kind: AnyControlKind, props: SchemaProps = {})
         description:
           (kind === 'tabs' ? 'The tab to select' : 'The option to choose') +
           (described.length ? `: ${described.join('; ')}` : '') +
-          (unnamed > 0 ? `; and ${unnamed} more, any of which may be chosen` : ''),
+          (unnamed > 0
+            ? `; and ${unnamed} more, any of which may be chosen by its value or its name (find them by name in this definition)`
+            : ''),
         // Options given live are the whole choice, even when none is left: an empty enum, not a free string.
         ...(props.options ? { enum: props.clearable ? [...values, null] : values } : {}),
         ...enumTitles(options),

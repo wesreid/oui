@@ -11,7 +11,7 @@
  * properties says so with `additionalProperties: false`, as the schema loader and the
  * entity tool generator now do.
  */
-import { ATTACHMENT_ID_PATTERN, OUI_ATTACHMENT_FORMAT } from 'oui-spec/spec';
+import { ATTACHMENT_ID_PATTERN, OUI_ATTACHMENT_FORMAT, ambiguousChoiceText, choiceValues, matchChoice, type JSONSchema } from 'oui-spec/spec';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import formatsPlugin from 'ajv-formats';
 
@@ -128,6 +128,55 @@ function structuresFromText(
 }
 
 /**
+ * `value` with each answer to a choice that names an option other than by its exact value
+ * replaced by that option's value (`matchChoice`): its value or its title, ignoring case. A model
+ * writes the name it read ("Hindi" for `hi`, "liftoff" for "Liftoff"), and was refused for it.
+ * An answer several options share, ignoring case, is not guessed: `ambiguous` says which they are.
+ */
+export function namedChoices(
+  schema: unknown,
+  value: unknown,
+  at = '',
+): { value: unknown; named: string[]; ambiguous: string[] } {
+  const named: string[] = [];
+  const ambiguous: string[] = [];
+  const walk = (s: unknown, v: unknown, path: string): unknown => {
+    if (!isRecord(s) || v === undefined) return v;
+    const options = choiceValues(s as JSONSchema);
+    if (options && options.length > 0) {
+      const match = matchChoice(options, v);
+      if (match && 'value' in match) {
+        if (!Object.is(match.value, v)) named.push(path || '(input)');
+        return match.value;
+      }
+      if (match) ambiguous.push(`${path || '(input)'} ${JSON.stringify(v)} names ${match.ambiguous.length} options (${ambiguousChoiceText(match.ambiguous)}): give one's value`);
+      return v;
+    }
+    if (Array.isArray(v) && isRecord(s.items)) return v.map((item, i) => walk(s.items, item, `${path}/${i}`));
+    if (isRecord(v) && isRecord(s.properties)) {
+      const properties = s.properties as Record<string, unknown>;
+      const out: Record<string, unknown> = { ...v };
+      for (const key of Object.keys(v)) if (key in properties) out[key] = walk(properties[key], v[key], `${path}/${key}`);
+      return out;
+    }
+    const members = (s.anyOf ?? s.oneOf) as unknown;
+    if (Array.isArray(members) && typeof v === 'string') {
+      // A choice that may also be something else (left empty, a free value): its options are matched first.
+      for (const member of members) {
+        const memberOptions = isRecord(member) ? choiceValues(member as JSONSchema) : null;
+        const match = memberOptions ? matchChoice(memberOptions, v) : null;
+        if (match && 'value' in match) {
+          if (!Object.is(match.value, v)) named.push(path || '(input)');
+          return match.value;
+        }
+      }
+    }
+    return v;
+  };
+  return { value: walk(schema, value, at), named, ambiguous };
+}
+
+/**
  * Compile a validator for a tool's input schema.
  *
  * A schema that cannot be compiled yields a validator that rejects every call: a tool
@@ -162,9 +211,14 @@ export function createToolInputValidator(
       value[key] = entry;
     }
     if (validate(value)) return { ok: true, value };
+    // A choice answered by an option's name, or by its value in another case: the option's value.
+    const choices = namedChoices(schema, value);
+    if (choices.ambiguous.length > 0) return { ok: false, errors: choices.ambiguous };
+    const named = choices.value as Record<string, unknown>;
+    if (choices.named.length > 0 && validate(named)) return { ok: true, value: named };
     const errors = (validate.errors ?? []).map(describeError);
     // A list or an object sent as JSON text is read as what it spells, when that makes the input valid.
-    const read = structuresFromText(value, isRecord(schema.properties) ? schema.properties : {});
+    const read = structuresFromText(named, isRecord(schema.properties) ? schema.properties : {});
     if (read.coerced.length > 0 && validate(read.value)) return { ok: true, value: read.value, coerced: read.coerced };
     return { ok: false, errors };
   };

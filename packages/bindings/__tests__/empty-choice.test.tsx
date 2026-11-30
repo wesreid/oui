@@ -116,7 +116,7 @@ const SPRING: Option = { value: 'mp_spring', title: 'Spring offer' };
 const AUTUMN: Option = { value: 'mp_autumn', title: 'Autumn template' };
 
 describe('a choice with nothing to choose', () => {
-  it('is not offered and is listed unavailable; once options arrive it takes only their values', async () => {
+  it('is not offered and is listed unavailable; once options arrive it takes their values, or their names', async () => {
     const page = await mount([]);
     expect(page.tool()).toBeUndefined();
     expect(page.state()?.unavailable).toEqual(['experience.video.project']);
@@ -126,12 +126,28 @@ describe('a choice with nothing to choose', () => {
     expect(page.tool()?.input.properties?.value?.enum).toEqual(['mp_spring', 'mp_autumn']);
     expect(page.state()?.unavailable).toEqual([]);
 
-    // A name is not a value: refused before the page sees it.
-    expect(await page.choose('Spring offer')).toMatchObject({ success: false, error: { code: 'INVALID_VALUE' } });
+    // A name no option has is refused before the page sees it, naming the options like it.
+    const refused = await page.choose('Summer offer');
+    expect(refused).toMatchObject({ success: false, error: { code: 'INVALID_VALUE' } });
+    expect(JSON.stringify(refused)).toContain('mp_spring = Spring offer');
     expect(page.chosen).toEqual([]);
 
-    expect((await page.choose('mp_spring')).success).toBe(true);
+    // An option's name chooses it: the page is given the option's value, never the name.
+    expect((await page.choose('spring OFFER')).success).toBe(true);
     expect(page.chosen).toEqual(['mp_spring']);
+    expect((await page.choose('mp_autumn')).success).toBe(true);
+    expect(page.chosen).toEqual(['mp_spring', 'mp_autumn']);
+  });
+
+  it('takes an option past the first twenty by its name, and names the options like an answer that has none', async () => {
+    const many: Option[] = Array.from({ length: 30 }, (_, i) => ({ value: `mp_${i}`, title: `Project ${i}` }));
+    many[25] = { value: 'mp_launch', title: 'App launch' };
+    const page = await mount(many);
+    expect((await page.choose('app launch')).success).toBe(true);
+    expect(page.chosen).toEqual(['mp_launch']);
+    const refused = await page.choose('launch video');
+    expect(JSON.stringify(refused)).toContain('mp_launch = App launch');
+    expect(page.chosen).toEqual(['mp_launch']);
   });
 
   it('is unavailable again when every option it had is gone or disabled', async () => {

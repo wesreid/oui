@@ -40,6 +40,9 @@ describe('a long enum in the page state', () => {
     expect(JSON.stringify(state).length).toBeLessThan(2_400);
     // The full schema the row validates against is untouched: every value is still accepted.
     expect(full.valueSchema!.enum).toHaveLength(648);
+    // Every option's name is in the definition, for an answer by name and a search, and none in the page state.
+    expect(full.valueSchema!['x-enum-titles']).toHaveLength(648);
+    expect(JSON.stringify(state)).not.toContain('Language 400');
     expect(validateValue(full.valueSchema!, 'lang_647')).toBeNull();
   });
 
@@ -158,7 +161,7 @@ describe('a room’s choices known only at run time', () => {
     const state = pageState([line('l1', 'lang_400', LANGUAGES)], () => false, { declaredValue: declared });
     const named = state.choices!['editor.storyboard.line.language'];
     expect(named.startsWith('lang_0 = Language 0; lang_1 = Language 1;')).toBe(true);
-    expect(named.endsWith('lang_19 = Language 19; lang_400 = Language 400; and 627 more')).toBe(true);
+    expect(named.endsWith('lang_19 = Language 19; lang_400 = Language 400; and 627 more, any chosen by its value or its name')).toBe(true);
     expect(choicesLine(LANGUAGES.slice(0, 2), 'lang_1')).toBe('lang_0 = Language 0; lang_1 = Language 1');
   });
 

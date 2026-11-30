@@ -302,7 +302,7 @@ describe('a choice’s options’ titles, for the assistant’s index', () => {
     { value: 'a1', title: 'Chorus · 0:19–0:38' },
   ];
 
-  it('are carried in the enum’s order, the first twenty, when a title says more than its value', () => {
+  it('are carried in the enum’s order, every one, when a title says more than its value', () => {
     const value = deriveInputSchema('choice', { options: SECTIONS }).properties!.value!;
     expect(value.enum).toEqual(['a0', 'a1']);
     expect(value['x-enum-titles']).toEqual(['Verse · 0:00–0:19', 'Chorus · 0:19–0:38']);
@@ -310,7 +310,7 @@ describe('a choice’s options’ titles, for the assistant’s index', () => {
     expect(clearable.enum).toEqual(['a0', 'a1', null]);
     expect(clearable['x-enum-titles']).toEqual(['Verse · 0:00–0:19', 'Chorus · 0:19–0:38']);
     const many = Array.from({ length: 30 }, (_, i) => ({ value: `v${i}`, title: `Option ${i}` }));
-    expect(deriveInputSchema('choice', { options: many }).properties!.value!['x-enum-titles']).toHaveLength(MAX_DESCRIBED_OPTIONS);
+    expect(deriveInputSchema('choice', { options: many }).properties!.value!['x-enum-titles']).toHaveLength(30);
     expect(deriveInputSchema('multi-choice', { options: SECTIONS }).properties!.value!.items!['x-enum-titles']).toEqual([
       'Verse · 0:00–0:19',
       'Chorus · 0:19–0:38',

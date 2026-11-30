@@ -427,6 +427,7 @@ function describeTool(shared: Shared): RegisteredTool {
       'Says what actions of the page take: each action’s full description and its input, as a JSON Schema when it is small, ' +
       'or in outline when it is large. An outline names how to open each part: call again with that one action and `path`. ' +
       'A part opened by its path is given whole; a list too long for one answer says how many rows it has and where the next begin (`from`). ' +
+      'A choice of many options is searched by value or name with `find`; an option may be chosen by either. ' +
       `${LINE_SAYS_ALL}: describe an action only then, or once a call to it was refused for its input. Up to ${MAX_DESCRIBED_ACTIONS} actions a call.`,
     inputSchema: {
       type: 'object',
@@ -449,6 +450,12 @@ function describeTool(shared: Shared): RegisteredTool {
           minimum: 1,
           description: 'With one action: the row to start at, when an answer said its rows continue ("call again with from: 81").',
         },
+        find: {
+          type: 'string',
+          description:
+            'With one action: words to find among a choice’s options, by value or name ("hindi"), when it has more than its line names. ' +
+            'Searches the choice at `path`, or the action’s one choice.',
+        },
       },
       required: ['actions'],
       additionalProperties: false,
@@ -458,8 +465,9 @@ function describeTool(shared: Shared): RegisteredTool {
       const ids = input.actions as string[];
       const path = typeof input.path === 'string' ? input.path : '';
       const from = typeof input.from === 'number' ? input.from : undefined;
-      if ((path || from) && ids.length !== 1) {
-        return { success: false, error: 'A path or a row to start at reads part of one action’s input: name one action with it.' };
+      const find = typeof input.find === 'string' && input.find.trim() ? input.find : undefined;
+      if ((path || from || find) && ids.length !== 1) {
+        return { success: false, error: 'A path, a row to start at or words to find read part of one action’s input: name one action with it.' };
       }
       const page = shared.deps.currentPage();
       const offered = new Map(pageActions(page).actions.map((a) => [a.entry.id, a]));
@@ -483,7 +491,7 @@ function describeTool(shared: Shared): RegisteredTool {
           unknown.push(action.entry.id);
           return [];
         }
-        const view = describeSchema(definition.input as Record<string, unknown> | undefined, { path, from });
+        const view = describeSchema(definition.input as Record<string, unknown> | undefined, { path, from, ...(find ? { find } : {}) });
         return [
           {
             action: definition.id,
