@@ -237,6 +237,13 @@
           "description": "What running it does. A `job` or `transaction` settles on its outcome (`JobSettlement`); a `transaction`, or a destructive `write`, runs only on the person's approval of the exact call.",
           "$ref": "action-effect.json"
         },
+        "rowEffects": {
+          "description": "An itemized action whose rows do different things: each row kind (its key after its last `:`) to its effect, as the binding declares it (`agent-binding.json`).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "action-effect.json"
+          }
+        },
         "destructive": {
           "type": "boolean"
         },

@@ -175,6 +175,7 @@ export type JsonSchemaType = 'object' | 'array' | 'string' | 'number' | 'integer
 export type ActionEffect = SimpleEffect | {
   kind: 'navigate';
   to: string;
+  carries?: string;
 } | {
   kind: 'open';
   container: string;
@@ -284,6 +285,14 @@ export interface AgentBinding {
   description: string;
   /** What using it does: what reach paths, data and verification are derived from. */
   effect?: ActionEffect;
+  /**
+   * What each kind of row of an itemized control does, when its rows do different things (a
+   * result's hand-offs: one opens another page with the result, another reuses it here): the
+   * row kind, the part of the row's key after its last `:` (`gal_1:animate` is `animate`), to
+   * its effect. A navigate effect names the page and what it carries, so the assistant knows
+   * where each row leads and what goes with it. Only an itemized control declares it.
+   */
+  rowEffects?: Readonly<Record<string, ActionEffect>>;
   /**
    * It removes or replaces something the person made; running it needs the person's approval.
    */
@@ -1165,6 +1174,11 @@ export interface ManifestAction {
    * call.
    */
   effect?: ActionEffect;
+  /**
+   * An itemized action whose rows do different things: each row kind (its key after its last
+   * `:`) to its effect, as the binding declares it (`agent-binding.json`).
+   */
+  rowEffects?: Readonly<Record<string, ActionEffect>>;
   destructive?: boolean;
   /**
    * It changes what the person is working in (account, project, role): the assistant asks

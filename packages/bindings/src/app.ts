@@ -239,15 +239,19 @@ export function pageLinks(pages: readonly AppPage[], surfaces: readonly Manifest
   const links: PageLinks = new Map();
   for (const page of pages) {
     for (const action of actionsOfPage(page, surfaces)) {
-      const effect = action.effect;
-      if (!effect || typeof effect !== 'object' || effect.kind !== 'navigate') continue;
-      const target = pageForRoute(pages, effect.to);
-      if (!target || target.surface === page.surface) continue;
-      const byTarget = links.get(page.surface) ?? new Map<string, PageLink[]>();
-      const via = byTarget.get(target.surface) ?? [];
-      if (!via.some(v => v.tool === action.name)) via.push({ title: action.title, tool: action.name, itemized: !!action.itemized });
-      byTarget.set(target.surface, via);
-      links.set(page.surface, byTarget);
+      // The action's own navigation, and each row kind's (a result's hand-offs lead to several pages).
+      const effects = [action.effect, ...Object.values(action.rowEffects ?? {})];
+      for (const effect of effects) {
+        if (!effect || typeof effect !== 'object' || effect.kind !== 'navigate') continue;
+        const target = pageForRoute(pages, effect.to);
+        if (!target || target.surface === page.surface) continue;
+        const byTarget = links.get(page.surface) ?? new Map<string, PageLink[]>();
+        const via = byTarget.get(target.surface) ?? [];
+        if (!via.some(v => v.tool === action.name))
+          via.push({ title: action.title, tool: action.name, itemized: !!action.itemized });
+        byTarget.set(target.surface, via);
+        links.set(page.surface, byTarget);
+      }
     }
   }
   return links;

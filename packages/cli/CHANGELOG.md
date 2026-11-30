@@ -1,5 +1,17 @@
 # @ouispec/cli
 
+## 0.29.0
+
+### Minor Changes
+
+- A navigate effect may say what it carries to the page it opens (`carries`: "the picture, as the clip's first frame"), and an itemized binding may declare what each kind of its rows does (`rowEffects`, keyed by the row kind, the part of a row's key after its last `:`): a result's hand-offs open different pages, each with the result. The generator checks every row effect as it checks `effect`, writes each row kind's destination and what it carries into the page's relations knowledge, and counts row navigations as page links, so the app map leads from a page to every page its rows open.
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/contract@0.29.0
+  - @ouispec/bindings@0.29.0
+
 ## 0.28.0
 
 ### Patch Changes

@@ -270,7 +270,7 @@ export const CONTRACT_SCHEMAS = {
         "$ref": "#/$defs/SimpleEffect"
       },
       {
-        "description": "Goes to another page: a route pattern from the app's routes.",
+        "description": "Goes to another page: a route pattern from the app's routes. `carries` says what that page receives from this one, in words, when it is handed something: a hand-off (\"the picture, as the clip's first frame\").",
         "type": "object",
         "properties": {
           "kind": {
@@ -279,6 +279,11 @@ export const CONTRACT_SCHEMAS = {
           "to": {
             "type": "string",
             "minLength": 1
+          },
+          "carries": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [
@@ -537,6 +542,16 @@ export const CONTRACT_SCHEMAS = {
       "effect": {
         "description": "What using it does: what reach paths, data and verification are derived from.",
         "$ref": "action-effect.json"
+      },
+      "rowEffects": {
+        "description": "What each kind of row of an itemized control does, when its rows do different things (a result's hand-offs: one opens another page with the result, another reuses it here): the row kind, the part of the row's key after its last `:` (`gal_1:animate` is `animate`), to its effect. A navigate effect names the page and what it carries, so the assistant knows where each row leads and what goes with it. Only an itemized control declares it.",
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+        },
+        "additionalProperties": {
+          "$ref": "action-effect.json"
+        }
       },
       "destructive": {
         "description": "It removes or replaces something the person made; running it needs the person's approval.",
@@ -2290,6 +2305,13 @@ export const CONTRACT_SCHEMAS = {
           "effect": {
             "description": "What running it does. A `job` or `transaction` settles on its outcome (`JobSettlement`); a `transaction`, or a destructive `write`, runs only on the person's approval of the exact call.",
             "$ref": "action-effect.json"
+          },
+          "rowEffects": {
+            "description": "An itemized action whose rows do different things: each row kind (its key after its last `:`) to its effect, as the binding declares it (`agent-binding.json`).",
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "action-effect.json"
+            }
           },
           "destructive": {
             "type": "boolean"

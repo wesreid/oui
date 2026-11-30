@@ -1877,7 +1877,7 @@ export class PageAnalyzer {
     tag: string,
     out: PageAnalysis,
   ): AgentBinding | null {
-    const { id, description, title, effect, destructive, confirm, capability, task, parameter } = value;
+    const { id, description, title, effect, rowEffects, destructive, confirm, capability, task, parameter } = value;
     if (typeof id !== 'string' || typeof description !== 'string' || !description.trim()) {
       out.errors.push({ ...at, message: `<${tag}>'s binding needs a literal \`id\` and \`description\`` });
       return null;
@@ -1905,11 +1905,22 @@ export class PageAnalyzer {
       out.errors.push({ ...at, message: `"${id}": \`effect\` must be a literal` });
       return null;
     }
+    if (
+      rowEffects !== undefined &&
+      (rowEffects === UNKNOWN ||
+        typeof rowEffects !== 'object' ||
+        rowEffects === null ||
+        Object.values(rowEffects).some(e => e === UNKNOWN || (typeof e !== 'string' && typeof e !== 'object')))
+    ) {
+      out.errors.push({ ...at, message: `"${id}": \`rowEffects\` must be a literal object of literal effects` });
+      return null;
+    }
     return {
       id,
       description: description.trim(),
       ...(typeof title === 'string' ? { title } : {}),
       ...(effect !== undefined ? { effect: effect as ActionEffect } : {}),
+      ...(rowEffects !== undefined ? { rowEffects: rowEffects as Record<string, ActionEffect> } : {}),
       ...(destructive === true ? { destructive: true } : {}),
       ...(confirm === true ? { confirm: true } : {}),
       ...(typeof capability === 'string' ? { capability } : {}),
