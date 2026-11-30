@@ -1045,10 +1045,10 @@ export class PageAnalyzer {
     // A mapped control imported straight from its package: its import is reported (checkMappedImports).
     if (pkg && this.mappedByPackage.get(pkg)?.exports.has(this.importedName(el.tagName))) return;
 
-    const room =
-      pkg && this.catalogs.find(c => c.package === pkg && c.hosts.includes(this.importedName(el.tagName)));
-    if (room) {
-      out.rooms.add(room);
+    // A host may draw several rooms (a studio with an editor room and a script room): every catalog that names it.
+    const rooms = pkg ? this.catalogs.filter(c => c.package === pkg && c.hosts.includes(this.importedName(el.tagName))) : [];
+    if (rooms.length) {
+      for (const room of rooms) out.rooms.add(room);
       return;
     }
 
@@ -1058,8 +1058,7 @@ export class PageAnalyzer {
       this.foreign(el, tagText, pkg, out, 'is neither a design-system control nor a room host: use a bound control that does the same');
       return;
     }
-    const appRoom = this.catalogs.find(c => c.appModule && c.hosts.includes(tagText));
-    if (appRoom) out.rooms.add(appRoom);
+    for (const appRoom of this.catalogs.filter(c => c.appModule && c.hosts.includes(tagText))) out.rooms.add(appRoom);
     const props = new Map<string, PropSource>();
     for (const attr of el.attributes.properties) {
       if (!ts.isJsxAttribute(attr) || !attr.initializer) continue;

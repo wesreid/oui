@@ -540,4 +540,3 @@ describe('evaluate: what is known without running anything', () => {
     expect(evaluate(checker, initializer('WITH_JOINED'))).toBe(UNKNOWN);
   });
 });
-

@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import type { ControlTable, ManifestSurface } from '@ouispec/bindings';
 
 import { generate, loadConfig, resolveConfig } from '../src/index.js';
-import { config, FIXTURE, FIXTURES, TABLE, tempApp, tempDir, undescribed } from './fixture-config.js';
+import { CATALOG, config, FIXTURE, FIXTURES, TABLE, tempApp, tempDir, undescribed } from './fixture-config.js';
 
 const surface = (surfaces: readonly ManifestSurface[], id: string) => {
   const s = surfaces.find(x => x.id === id);
@@ -409,6 +409,54 @@ describe('an app room catalog is loaded through the app’s Vite', () => {
     ).rejects.toThrow(
       'appCatalogs are loaded through the app’s own Vite config, and vite cannot be resolved from the app: ' +
         'add vite to its devDependencies, or ship the catalog in a package under "oui.agentCatalog"',
+    );
+  });
+});
+
+describe('a host that draws several rooms', () => {
+  // A studio may hold an editor room and a room of its own for one part (a storyboard and its screenplay): the package
+  // names the host in both catalogs, and the page that mounts the host offers both rooms, not only the first declared.
+  it('offers every room whose catalog names the host the page mounts', async () => {
+    const editor = { ...CATALOG, room: 'demo-editor', title: 'Demo Editor' };
+    const script = { ...CATALOG, room: 'demo-script', title: 'Demo Script', description: 'Writes the lines.' };
+    const studio = {
+      name: '@fixture/studio',
+      packageJson: {
+        oui: {
+          agentCatalog: [
+            { path: './dist/editor-catalog.json', hosts: ['Studio'] },
+            { path: './dist/script-catalog.json', hosts: ['Studio'] },
+          ],
+        },
+      },
+      files: { 'dist/editor-catalog.json': JSON.stringify(editor), 'dist/script-catalog.json': JSON.stringify(script) },
+    };
+    const root = tempApp(
+      [{ name: '@fixture/ds', packageJson: { oui: { agentControls: './dist/agent-controls.json' } }, files: table }, studio],
+      [
+        "import { Route, Routes } from 'react-router';",
+        "import { Studio } from '@fixture/studio';",
+        '/** The studio: its editor and its script. */',
+        'function StudioPage() {',
+        '  return <Studio />;',
+        '}',
+        'export function AppRoutes() {',
+        '  return <Routes><Route path="/studio" element={<StudioPage />} /></Routes>;',
+        '}',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({ name: 'temp-app', private: true, dependencies: { '@fixture/ds': '1.0.0', '@fixture/studio': '1.0.0' } }),
+    );
+    const r = await generateIn(root);
+    expect(r.errors).toEqual([]);
+    const rooms = r.manifest.surfaces.filter(s => s.kind === 'room');
+    expect(rooms.map(s => [s.id, s.routes])).toEqual(
+      expect.arrayContaining([
+        ['room:demo-editor', ['/studio']],
+        ['room:demo-script', ['/studio']],
+      ]),
     );
   });
 });
