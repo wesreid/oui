@@ -15,7 +15,14 @@ import type { ManifestAction, ManifestSurface } from './manifest.js';
 
 /** The limits, in bytes of JSON. */
 export const BUDGETS = {
-  /** One action's entry in the page's index. */
+  /**
+   * One action's entry in the page's index, without what it takes said whole (`inputWhole`): what the
+   * build writes for it. Every other part of an entry is bounded by rule (its description at 160
+   * characters, its input at 120, its choices at 8 options of 32-character titles) but its id and its
+   * title, which this holds. `inputWhole` is bounded by rule too (oui-spec `INDEX_WHOLE_INPUT_CHARS`),
+   * and is counted where it travels: in the surface's index (`surfaceIndexBytes`), and in the model's
+   * index, which says it in outline first when the page is over its limit (agent-worker `indexFit`).
+   */
   indexEntryBytes: 512,
   /** One action's whole definition: what `oui.describe` returns for it in one answer. */
   definitionBytes: 256 * 1024,
@@ -76,8 +83,10 @@ export function manifestBudgetProblems(
             'Split the action, or move what it lists into a reader the assistant queries.',
         });
       }
-      const entry = jsonBytes(indexEntry(offered));
-      surfaceBytes += entry;
+      const { inputWhole, ...written } = indexEntry(offered);
+      // The surface's index carries the whole entry; the entry's own budget holds what its id and title make it.
+      surfaceBytes += jsonBytes(inputWhole === undefined ? written : { ...written, inputWhole });
+      const entry = jsonBytes(written);
       if (entry > budgets.indexEntryBytes) {
         problems.push({
           kind: 'index-entry',
