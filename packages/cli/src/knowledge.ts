@@ -453,7 +453,17 @@ function relationships(
     const e = a.effect;
     if (e && typeof e === 'object' && e.kind === 'navigate') {
       const target = pageForRoute(pages, e.to);
-      lines.push(`${a.title} [${a.name}] leads to ${target ? target.title : e.to} (${e.to}).`);
+      lines.push(
+        `${a.title} [${a.name}] leads to ${target ? target.title : e.to} (${e.to})${e.carries ? `, carrying ${e.carries}` : ''}.`,
+      );
+    }
+    // A row kind that hands its row on to another page (a result's hand-off), with what goes with it.
+    for (const [kind, rowEffect] of Object.entries(a.rowEffects ?? {})) {
+      if (typeof rowEffect !== 'object' || rowEffect.kind !== 'navigate') continue;
+      const target = pageForRoute(pages, rowEffect.to);
+      lines.push(
+        `${a.title} [${a.name}], its ${kind} rows, lead to ${target ? target.title : rowEffect.to} (${rowEffect.to})${rowEffect.carries ? `, carrying ${rowEffect.carries}` : ''}.`,
+      );
     }
     if (e && typeof e === 'object' && e.kind === 'mutate') {
       const op = api.get(e.operation);

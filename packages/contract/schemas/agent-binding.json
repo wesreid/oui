@@ -16,6 +16,12 @@
       "description": "What using it does: what reach paths, data and verification are derived from.",
       "$ref": "action-effect.json"
     },
+    "rowEffects": {
+      "description": "What each kind of row of an itemized control does, when its rows do different things (a result's hand-offs: one opens another page with the result, another reuses it here): the row kind, the part of the row's key after its last `:` (`gal_1:animate` is `animate`), to its effect. A navigate effect names the page and what it carries, so the assistant knows where each row leads and what goes with it. Only an itemized control declares it.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" },
+      "additionalProperties": { "$ref": "action-effect.json" }
+    },
     "destructive": {
       "description": "It removes or replaces something the person made; running it needs the person's approval.",
       "type": "boolean"

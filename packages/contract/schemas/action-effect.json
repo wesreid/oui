@@ -6,9 +6,13 @@
   "oneOf": [
     { "$ref": "#/$defs/SimpleEffect" },
     {
-      "description": "Goes to another page: a route pattern from the app's routes.",
+      "description": "Goes to another page: a route pattern from the app's routes. `carries` says what that page receives from this one, in words, when it is handed something: a hand-off (\"the picture, as the clip's first frame\").",
       "type": "object",
-      "properties": { "kind": { "const": "navigate" }, "to": { "type": "string", "minLength": 1 } },
+      "properties": {
+        "kind": { "const": "navigate" },
+        "to": { "type": "string", "minLength": 1 },
+        "carries": { "type": "string", "minLength": 1, "maxLength": 200 }
+      },
       "required": ["kind", "to"],
       "additionalProperties": false
     },

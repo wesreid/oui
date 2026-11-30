@@ -531,8 +531,16 @@ function controlAction(
     const targets = navigateTargets(c.callbacks.map(cb => cb.expr));
     if (targets.length === 1) effect = { kind: 'navigate', to: targets[0] };
   }
-  for (const problem of effectProblems(effect, { api, allRoutes, containers: new Set([...dialogBindings, ...tabBindings]) }))
+  const containers = new Set([...dialogBindings, ...tabBindings]);
+  for (const problem of effectProblems(effect, { api, allRoutes, containers }))
     errors.push({ ...at, message: `"${c.binding.id}"${joined(problem)}` });
+  // Rows that do different things say what each kind does (a result's hand-offs): only rows have kinds.
+  const rowEffects = c.binding.rowEffects;
+  if (rowEffects && !c.itemized)
+    errors.push({ ...at, message: `"${c.binding.id}" declares rowEffects, but it is not rendered per row` });
+  for (const [kind, rowEffect] of Object.entries(rowEffects ?? {}))
+    for (const problem of effectProblems(rowEffect, { api, allRoutes, containers }))
+      errors.push({ ...at, message: `"${c.binding.id}" row ${kind}${joined(problem)}` });
 
   const route = page.routes[0]?.path ?? '';
   const navEntry = navFor(route);
@@ -555,6 +563,7 @@ function controlAction(
     description: toolDescription(c, effect, reach, api.operations),
     input,
     ...(effect ? { effect } : {}),
+    ...(rowEffects && c.itemized && Object.keys(rowEffects).length ? { rowEffects } : {}),
     ...(c.binding.destructive ? { destructive: true } : {}),
     ...(c.binding.confirm ? { confirm: true } : {}),
     ...(c.itemized ? { itemized: true } : {}),
@@ -660,7 +669,7 @@ function effectSentences(effect: ActionEffect | undefined, api: ReadonlyMap<stri
   };
   switch (effect.kind) {
     case 'navigate':
-      return [`It goes to ${effect.to}.`];
+      return [`It goes to ${effect.to}${effect.carries ? `, carrying ${effect.carries}` : ''}.`];
     case 'job':
       return [
         `It starts a job${effect.estimatedDuration ? ` that takes about ${effect.estimatedDuration}` : ''}: ` +

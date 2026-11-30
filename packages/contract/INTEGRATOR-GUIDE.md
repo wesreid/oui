@@ -135,6 +135,7 @@ A page then declares what each use means, with values the generator can read wit
 > | `title` | string |  | Defaults to the control's visible label or aria-label. |
 > | `description` | string | yes | What using it does, for someone who cannot see the screen. |
 > | `effect` | ActionEffect |  | What using it does: what reach paths, data and verification are derived from. |
+> | `rowEffects` | map of ActionEffect |  | What each kind of row of an itemized control does, when its rows do different things (a result's hand-offs: one opens another page with the result, another reuses it here): the row kind, the part of the row's key after its last `:` (`gal_1:animate` is `animate`), to its effect. |
 > | `destructive` | boolean |  | It removes or replaces something the person made; running it needs the person's approval. |
 > | `confirm` | boolean |  | It changes what the person is working in (their account, project or role) rather than their work; the assistant asks before using it. |
 > | `capability` | string |  | The capability it runs on, as the app's engine catalog (`models` in `oui.config.json`) names it: its knowledge says which engine does the work, and each engine's knowledge says where it is used. |
@@ -715,6 +716,7 @@ The two outputs are part of the contract too: the runtime offers the intersectio
 > | `description` | string | yes |  |
 > | `input` | JsonSchema | yes | The tool's input: one object schema, never a union at its top level. |
 > | `effect` | ActionEffect |  | What running it does. |
+> | `rowEffects` | map of ActionEffect |  | An itemized action whose rows do different things: each row kind (its key after its last `:`) to its effect, as the binding declares it (`agent-binding.json`). |
 > | `destructive` | boolean |  |  |
 > | `confirm` | boolean |  | It changes what the person is working in (account, project, role): the assistant asks first. |
 > | `itemized` | boolean |  | One of a list's rows: the action takes the row as `item`. |
@@ -859,7 +861,7 @@ A binding or room action whose work finishes later — a render, an export, an o
 
 > **Schema:** [`action-effect.json`](schemas/action-effect.json) · `https://schemas.closurestudio.ai/oui/v1/action-effect.json` · TypeScript: `ActionEffect` from `@ouispec/contract`
 >
-> One of: SimpleEffect \| { kind: "navigate", to: string } \| { kind: "open", container: string } \| { kind: "mutate", operation: string } \| { kind: "job", estimatedDuration?: string, timeoutMs?: number } \| { kind: "transaction", operation?: string, estimatedDuration?: string, timeoutMs?: number, approvalMinutes?: integer }.
+> One of: SimpleEffect \| { kind: "navigate", to: string, carries?: string } \| { kind: "open", container: string } \| { kind: "mutate", operation: string } \| { kind: "job", estimatedDuration?: string, timeoutMs?: number } \| { kind: "transaction", operation?: string, estimatedDuration?: string, timeoutMs?: number, approvalMinutes?: integer }.
 
 > **Schema:** [`action-effect.json#/$defs/JobSettlement`](schemas/action-effect.json) · `https://schemas.closurestudio.ai/oui/v1/action-effect.json#/$defs/JobSettlement` · TypeScript: `JobSettlement` from `@ouispec/contract`
 >
