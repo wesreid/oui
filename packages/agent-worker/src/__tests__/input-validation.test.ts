@@ -130,6 +130,70 @@ describe('createToolInputValidator', () => {
     });
   });
 
+  // Opus 5.5 called a page action by its own name with every value as text (studio-api #892, 2026-12-01).
+  describe('a number or a true/false sent as text', () => {
+    const share = { type: 'number', minimum: 0, maximum: 1 };
+    const matte = createToolInputValidator({
+      type: 'object',
+      required: ['clipId'],
+      additionalProperties: false,
+      properties: {
+        clipId: { type: 'string' },
+        boxLeft: share,
+        at: { type: 'number', minimum: 0 },
+        frames: { type: 'integer' },
+        cutout: { type: 'boolean' },
+        points: {
+          type: 'array',
+          items: { type: 'object', properties: { x: share, y: share, background: { type: 'boolean' } }, required: ['x', 'y'] },
+        },
+        label: { type: ['string', 'number'] },
+        size: { type: 'string', enum: ['2x', '4k'] },
+      },
+    });
+
+    it('is read as the number or boolean it spells where the schema takes one and no string, and says which by path', () => {
+      expect(
+        matte({
+          clipId: '12',
+          boxLeft: ' 0.25 ',
+          at: '2',
+          frames: '120',
+          cutout: 'false',
+          points: [{ x: '0.1', y: 0.9, background: 'true' }],
+        }),
+      ).toEqual({
+        ok: true,
+        value: { clipId: '12', boxLeft: 0.25, at: 2, frames: 120, cutout: false, points: [{ x: 0.1, y: 0.9, background: true }] },
+        coerced: ['boxLeft', 'at', 'frames', 'cutout', 'points/0/x', 'points/0/background'],
+        scalars: ['boxLeft', 'at', 'frames', 'cutout', 'points/0/x', 'points/0/background'],
+      });
+    });
+
+    it('never reads text where the schema takes a string, or text that is not a whole number for an integer', () => {
+      expect(matte({ clipId: 'c', label: '3' })).toEqual({ ok: true, value: { clipId: 'c', label: '3' } });
+      expect(matte({ clipId: 'c', size: '4k' })).toEqual({ ok: true, value: { clipId: 'c', size: '4k' } });
+      expect(matte({ clipId: 'c', frames: '1.5' })).toEqual({ ok: false, errors: ['/frames must be integer'] });
+    });
+
+    it('is refused as it was sent when the text spells no number, or the number it spells is not valid', () => {
+      for (const text of ['a quarter', '12px', '1,5', '0x10', '', ' ', '.5', 'NaN', 'Infinity']) {
+        expect(matte({ clipId: 'c', boxLeft: text })).toEqual({ ok: false, errors: ['/boxLeft must be number'] });
+      }
+      expect(matte({ clipId: 'c', boxLeft: '1.5' })).toEqual({ ok: false, errors: ['/boxLeft must be number'] });
+      expect(matte({ clipId: 'c', cutout: 'yes' })).toEqual({ ok: false, errors: ['/cutout must be boolean'] });
+    });
+
+    it('reads the numbers of a whole input sent as JSON text too', () => {
+      expect(matte('{"clipId":"c","boxLeft":"0.5"}')).toEqual({
+        ok: true,
+        value: { clipId: 'c', boxLeft: 0.5 },
+        coerced: [INPUT_AS_TEXT, 'boxLeft'],
+        scalars: ['boxLeft'],
+      });
+    });
+  });
+
   // Haiku 5.5 sent a page action's whole input as JSON text through ui_act (api train 6, 2026-11-25), was
   // refused, and made the same call again with the object: one model call of about 25k tokens.
   describe('the whole input sent as JSON text', () => {
