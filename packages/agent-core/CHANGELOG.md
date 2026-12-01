@@ -1,5 +1,16 @@
 # @ouispec/agent-core
 
+## 0.54.0
+
+### Minor Changes
+
+- A spoken message can say how sure the speech recogniser was of it, and the model is told when the recogniser was unsure it heard words at all.
+
+  On a live call (2026-12-01), four scraps of very quiet audio from the caller's side came back from speech-to-text as "Thank you." and "You". The recogniser was 0.21–0.43 sure of their language, where the caller's real words scored 0.996–1.0. Each was answered as if the caller had spoken.
+
+  - `@ouispec/agent-core`: `MessageInput.confidence`, a `MessageInputConfidence` with `{ languageProbability?, noSpeechProb?, avgLogprob?, voicedSeconds?, audioSeconds? }`. `readMessageInput` keeps it through `readMessageInputConfidence`. Each number is kept only if it is finite and in its range: the probabilities between 0 and 1, the log-probability between `MIN_MESSAGE_INPUT_AVG_LOGPROB` and 0, and the seconds between 0 and `MAX_MESSAGE_INPUT_SECONDS`. Anything else is left out, and a confidence with nothing left is dropped while the message is still read as spoken.
+  - `@ouispec/agent-worker`: a live call's `input` carries the call service's `confidence` through to the turn's context and to the host's `resolveTurn`, so the host can store it with the message. The turn's spoken-input line adds that the message may be background noise and that the model should ask the user to say it again rather than act on it. It does so when the language probability is under 0.5, the no-speech probability is over 0.6, or the mean log-probability is under -1.0, which are the recogniser's own bars. It never states a number. A message the recogniser was sure of reads exactly as before.
+
 ## 0.53.1
 
 ### Patch Changes
