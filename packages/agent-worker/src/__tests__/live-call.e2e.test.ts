@@ -500,7 +500,7 @@ describe('a spoken message on a live call', () => {
     const m = scriptedModel([{ text: 'Sorry, I did not catch that. Could you say it again?' }, { text: 'Yes, it is on the lot today.' }]);
     const call = await startCallProduct({ model: m.model });
     try {
-      // As the gateway sent the phantom it let through, and then a real question (dev session f31777d0).
+      // As a call service sent a scrap of quiet audio its recogniser wrote words for, and then a real question.
       const unsure = { languageProbability: 0.31, noSpeechProb: 0.74, avgLogprob: -1.18, voicedSeconds: 0.25, audioSeconds: 1.75 };
       const doubted = turnRequest(call, { text: 'Thank you.', input: { mode: 'voice', language: 'en', confidence: unsure } });
       const first = await streamOf(await post(call.url, doubted));
