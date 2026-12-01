@@ -496,6 +496,40 @@ describe('a spoken message on a live call', () => {
     }
   }, 30_000);
 
+  it('passes on how sure the call service’s speech recogniser was: the product resolves and stores it, and the model is told when it was unsure', async () => {
+    const m = scriptedModel([{ text: 'Sorry, I did not catch that. Could you say it again?' }, { text: 'Yes, it is on the lot today.' }]);
+    const call = await startCallProduct({ model: m.model });
+    try {
+      // As the gateway sent the phantom it let through, and then a real question (dev session f31777d0).
+      const unsure = { languageProbability: 0.31, noSpeechProb: 0.74, avgLogprob: -1.18, voicedSeconds: 0.25, audioSeconds: 1.75 };
+      const doubted = turnRequest(call, { text: 'Thank you.', input: { mode: 'voice', language: 'en', confidence: unsure } });
+      const first = await streamOf(await post(call.url, doubted));
+      expect(first.events.at(-1)).toEqual({ event: 'done', data: { stopReason: 'complete' } });
+      const sure = { languageProbability: 0.998, noSpeechProb: 0.02, avgLogprob: -0.21, voicedSeconds: 1.62, audioSeconds: 2.4 };
+      const heard = turnRequest(call, { text: 'Is the blue one still available?', input: { mode: 'voice', language: 'en', confidence: sure } });
+      const second = await streamOf(await post(call.url, heard));
+      expect(second.text()).toBe('Yes, it is on the lot today.');
+
+      // What the product resolved: the whole input, confidence and all, to store with the message.
+      expect(call.resolved).toEqual([
+        expect.objectContaining({ turnId: doubted.turnId, input: { mode: 'voice', language: 'en', confidence: unsure } }),
+        expect.objectContaining({ turnId: heard.turnId, input: { mode: 'voice', language: 'en', confidence: sure } }),
+      ]);
+      // What the model was told: the doubted message may be noise; the sure one is an ordinary spoken message.
+      const doubtedContext = turnContextOf(textsOf(m.requests[0]));
+      expect(doubtedContext).toContain('<input>The user spoke their newest message');
+      expect(doubtedContext).toContain('this message may be background noise rather than the user speaking');
+      const heardContext = turnContextOf(textsOf(m.requests[1]));
+      expect(heardContext).toContain('<input>The user spoke their newest message');
+      expect(heardContext).not.toContain('background noise');
+      // Never a number, and never the cached prefix.
+      expect(doubtedContext).not.toMatch(/0\.31|0\.74|-1\.18/);
+      expect(textsOf(m.requests[0])[0]).toBe(SYSTEM_PROMPT);
+    } finally {
+      await call.close();
+    }
+  }, 30_000);
+
   it('keeps a stream that is silent through a long tool call alive with comments', async () => {
     const lookups: unknown[] = [];
     const inventory: RegisteredTool = {

@@ -6,8 +6,11 @@ import { describe, expect, it } from 'vitest';
 import * as browser from '../browser.js';
 import {
   MAX_MESSAGE_INPUT_LANGUAGE_CHARS,
+  MAX_MESSAGE_INPUT_SECONDS,
   MESSAGE_INPUT_CONTEXT_KEY,
+  MIN_MESSAGE_INPUT_AVG_LOGPROB,
   readMessageInput,
+  readMessageInputConfidence,
   readMessageInputLanguage,
   readReplyOutput,
   REPLY_OUTPUT_CONTEXT_KEY,
@@ -57,8 +60,60 @@ describe('readMessageInput', () => {
     expect(readMessageInput(undefined)).toBeNull();
   });
 
-  it('keeps nothing but the mode and the language', () => {
+  it('keeps nothing but the mode, the language and the confidence', () => {
     expect(readMessageInput({ mode: 'voice', language: 'de', confidence: 0.4, audio: 'AAAA' })).toEqual({ mode: 'voice', language: 'de' });
+  });
+
+  it('keeps how sure the recogniser was, as a live call’s speech-to-text sends it', () => {
+    const confidence = { languageProbability: 0.998, noSpeechProb: 0.02, avgLogprob: -0.21, voicedSeconds: 1.62, audioSeconds: 2.4 };
+    expect(readMessageInput({ mode: 'voice', language: 'en', confidence })).toEqual({ mode: 'voice', language: 'en', confidence });
+  });
+
+  it('leaves out a confidence with no number it can keep, and the message is still spoken', () => {
+    for (const confidence of [null, 0.9, 'high', [0.9], {}, { languageProbability: 'high' }, { audio: 'AAAA' }]) {
+      expect(readMessageInput({ mode: 'voice', language: 'en', confidence })).toEqual({ mode: 'voice', language: 'en' });
+    }
+  });
+});
+
+describe('readMessageInputConfidence', () => {
+  it('keeps each number in its range and leaves out the rest', () => {
+    expect(
+      readMessageInputConfidence({
+        languageProbability: 0.31,
+        noSpeechProb: 1.4,
+        avgLogprob: 0.2,
+        voicedSeconds: -1,
+        audioSeconds: 1.2,
+        transcript: 'Thank you.',
+      }),
+    ).toEqual({ languageProbability: 0.31, audioSeconds: 1.2 });
+  });
+
+  it('keeps the ends of each range', () => {
+    expect(
+      readMessageInputConfidence({
+        languageProbability: 0,
+        noSpeechProb: 1,
+        avgLogprob: MIN_MESSAGE_INPUT_AVG_LOGPROB,
+        voicedSeconds: 0,
+        audioSeconds: MAX_MESSAGE_INPUT_SECONDS,
+      }),
+    ).toEqual({ languageProbability: 0, noSpeechProb: 1, avgLogprob: MIN_MESSAGE_INPUT_AVG_LOGPROB, voicedSeconds: 0, audioSeconds: MAX_MESSAGE_INPUT_SECONDS });
+  });
+
+  it('leaves out what is not a finite number', () => {
+    expect(
+      readMessageInputConfidence({ languageProbability: Number.NaN, noSpeechProb: Infinity, avgLogprob: '-0.2', voicedSeconds: null, audioSeconds: 2 }),
+    ).toEqual({ audioSeconds: 2 });
+    expect(readMessageInputConfidence({ avgLogprob: MIN_MESSAGE_INPUT_AVG_LOGPROB - 1 })).toBeNull();
+    expect(readMessageInputConfidence({ audioSeconds: MAX_MESSAGE_INPUT_SECONDS + 1 })).toBeNull();
+  });
+
+  it('is null for a value that is not an object, or that keeps nothing', () => {
+    for (const value of [undefined, null, 0.9, 'sure', [0.9], {}, { confidence: 1 }]) {
+      expect(readMessageInputConfidence(value)).toBeNull();
+    }
   });
 });
 

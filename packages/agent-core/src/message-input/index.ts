@@ -12,6 +12,11 @@
  * reads the reply out) carries `{ mode: 'voice' }` under `output`. The worker
  * then tells the model to write for the ear.
  *
+ * A message a call service transcribed itself (a live call's speech-to-text)
+ * can also say how sure the recogniser was of it, under `input.confidence`:
+ * a recogniser hears words in background noise, and a message it was unsure
+ * of may not be the person speaking at all.
+ *
  * Both arrive from outside the worker, so every reader takes them through
  * `readMessageInput` and `readReplyOutput`, which keep only what they
  * recognise.
@@ -28,6 +33,24 @@ export type MessageInputMode = (typeof MESSAGE_INPUT_MODES)[number];
 /** The longest language tag kept: longer is not a language a recogniser names. */
 export const MAX_MESSAGE_INPUT_LANGUAGE_CHARS = 16;
 
+/**
+ * How sure the speech recogniser was of a spoken message, as the service that
+ * transcribed it measured the message's audio. Every number is optional: one
+ * the recogniser did not measure is absent, never guessed.
+ */
+export interface MessageInputConfidence {
+  /** How sure the recogniser was of the language it heard, 0–1. */
+  languageProbability?: number;
+  /** The highest probability, 0–1, that a stretch of the audio held no speech at all. */
+  noSpeechProb?: number;
+  /** The mean log-probability of the words it decoded: 0 is certain, lower is less sure. */
+  avgLogprob?: number;
+  /** Seconds of the audio a voice-activity detector heard as speech. */
+  voicedSeconds?: number;
+  /** Seconds of audio transcribed. */
+  audioSeconds?: number;
+}
+
 /** A message the person spoke: the language is the one the recogniser detected. */
 export interface MessageInput {
   mode: MessageInputMode;
@@ -36,6 +59,42 @@ export interface MessageInput {
    * Absent when it did not say.
    */
   language?: string;
+  /** How sure the recogniser was of the message, when the service that transcribed it says. */
+  confidence?: MessageInputConfidence;
+}
+
+/** The longest audio a message's confidence speaks of: longer is not one message's audio. */
+export const MAX_MESSAGE_INPUT_SECONDS = 3_600;
+
+/**
+ * The lowest mean log-probability kept. Recognisers report a few units below
+ * zero at worst; lower is not a log-probability.
+ */
+export const MIN_MESSAGE_INPUT_AVG_LOGPROB = -100;
+
+/** Each confidence field, and the closed range its number must fall in to be kept. */
+const CONFIDENCE_RANGES: Record<keyof MessageInputConfidence, readonly [number, number]> = {
+  languageProbability: [0, 1],
+  noSpeechProb: [0, 1],
+  avgLogprob: [MIN_MESSAGE_INPUT_AVG_LOGPROB, 0],
+  voicedSeconds: [0, MAX_MESSAGE_INPUT_SECONDS],
+  audioSeconds: [0, MAX_MESSAGE_INPUT_SECONDS],
+};
+
+/**
+ * `value` as a message's confidence, or null when it holds none: each field is
+ * kept only as a finite number in its range, anything else is left out, and an
+ * object with nothing left is null.
+ */
+export function readMessageInputConfidence(value: unknown): MessageInputConfidence | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const given = value as Record<string, unknown>;
+  const kept: MessageInputConfidence = {};
+  for (const [key, [min, max]] of Object.entries(CONFIDENCE_RANGES) as [keyof MessageInputConfidence, readonly [number, number]][]) {
+    const n = given[key];
+    if (typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max) kept[key] = n;
+  }
+  return Object.keys(kept).length > 0 ? kept : null;
 }
 
 /** A primary language subtag of 2–3 letters, then subtags of 2–8 letters or digits. */
@@ -59,15 +118,17 @@ export function readMessageInputLanguage(value: unknown): string | null {
 /**
  * How a message was entered, when `value` says so in a way this runtime
  * knows; else null. An unknown mode, or a value that is not an object, is
- * null: the message is read as typed. A language that is not a language tag
- * is left out, and the message is still read as spoken.
+ * null: the message is read as typed. A language that is not a language tag,
+ * or a confidence with no number in range (`readMessageInputConfidence`), is
+ * left out, and the message is still read as spoken.
  */
 export function readMessageInput(value: unknown): MessageInput | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { mode, language } = value as Record<string, unknown>;
+  const { mode, language, confidence } = value as Record<string, unknown>;
   if (typeof mode !== 'string' || !(MESSAGE_INPUT_MODES as readonly string[]).includes(mode)) return null;
   const tag = readMessageInputLanguage(language);
-  return { mode: mode as MessageInputMode, ...(tag ? { language: tag } : {}) };
+  const sure = readMessageInputConfidence(confidence);
+  return { mode: mode as MessageInputMode, ...(tag ? { language: tag } : {}), ...(sure ? { confidence: sure } : {}) };
 }
 
 /** The key under a turn's context that carries how its reply reaches the person. */

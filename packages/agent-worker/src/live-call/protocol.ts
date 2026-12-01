@@ -14,8 +14,10 @@
  *
  *   { sessionId, clientRef, turnId, kind, text, input?, output?, supersedes?, disclosureLine?, client?: { ui?, vision?, capture?, handoff? } }
  *
- * `input` is `{ mode: 'voice', language? }` for what the person said and
- * `{ mode: 'text' }` for what they typed during the call. `output` is
+ * `input` is `{ mode: 'voice', language?, confidence? }` for what the person
+ * said, `confidence` being how sure the call service's speech recogniser was
+ * (`{ languageProbability?, noSpeechProb?, avgLogprob?, voicedSeconds?,
+ * audioSeconds? }`), and `{ mode: 'text' }` for what they typed during the call. `output` is
  * `{ mode: 'voice', voiceDirections? }` when a voice reads the reply out, with
  * the tags that voice can be directed with. `disclosureLine`, on an `opening`
  * turn, is what the call service has just said to the person before the
@@ -172,10 +174,13 @@ export interface LiveCallTurnRequest {
   /** What the person said, as transcribed. Empty for `opening`, `glance`, `capture` and `device`. */
   text: string;
   /**
-   * How `text` was entered: `{ mode: 'voice', language? }` for what the person
-   * said. Null for a message they typed during the call (`{ mode: 'text' }` on
+   * How `text` was entered: `{ mode: 'voice', language?, confidence? }` for what
+   * the person said, where `confidence` is how sure the call service's speech
+   * recogniser was (`MessageInputConfidence`), when it transcribed the speech
+   * itself. Null for a message they typed during the call (`{ mode: 'text' }` on
    * the wire), for `opening`, `glance`, `capture` and `device`, and when not said: a typed message is read as
-   * typed, with no spoken-input line.
+   * typed, with no spoken-input line. It reaches the turn's context as `input`,
+   * so the model is told when recognition doubted the words (`spokenInputText`).
    */
   input: MessageInput | null;
   /**
