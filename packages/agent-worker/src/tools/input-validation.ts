@@ -41,6 +41,12 @@ export type ToolInputValidation =
        * sends the value itself next time, and counts it (`coercedJsonString`).
        */
       coerced?: string[];
+      /**
+       * Of `coerced`, the numbers and true/false read from text, where the schema takes a number
+       * or a boolean and no string (`scalarsFromText`): each by its path, `boxLeft` or
+       * `points/0/x`. Said to the model in their own words.
+       */
+      scalars?: string[];
     }
   | { ok: false; errors: string[] };
 
@@ -125,6 +131,63 @@ function structuresFromText(
     }
   }
   return { value: out, coerced };
+}
+
+/** Text that is a JSON number, as a whole: never "12px", "1,5", "0x10", " " or "". */
+const NUMBER_TEXT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/** The types a property's schema takes, its members' included. */
+function typesTaken(schema: Record<string, unknown>): Set<string> {
+  const types = new Set<string>();
+  const own = Array.isArray(schema.type) ? schema.type : schema.type === undefined ? [] : [schema.type];
+  for (const t of own) if (typeof t === 'string') types.add(t);
+  const members = (schema.anyOf ?? schema.oneOf) as unknown;
+  if (Array.isArray(members)) for (const m of members) if (isRecord(m)) for (const t of typesTaken(m)) types.add(t);
+  if (Array.isArray(schema.enum) || schema.const !== undefined) types.add('string'); // a choice is matched, never read
+  return types;
+}
+
+/**
+ * `value` with each string that spells a number where the schema takes a number (or a whole
+ * number, an integer) and takes no string, read as that number; and each "true" or "false"
+ * where it takes a boolean and no string, read as that boolean. Nested objects and lists are
+ * walked by their own schemas. A model that calls a page action by its own name, as a tool it
+ * was not given, writes every value as text: Opus 5.5 sent `"boxLeft": "0.25"` (studio-api
+ * #892, 2026-12-01), was refused, and made the same call again with numbers.
+ */
+export function scalarsFromText(schema: unknown, value: unknown, at = ''): { value: unknown; coerced: string[] } {
+  const coerced: string[] = [];
+  const walk = (s: unknown, v: unknown, path: string): unknown => {
+    if (!isRecord(s)) return v;
+    if (typeof v === 'string') {
+      const types = typesTaken(s);
+      if (types.has('string')) return v;
+      const text = v.trim();
+      if ((types.has('number') || types.has('integer')) && NUMBER_TEXT.test(text)) {
+        const n = Number(text);
+        if (Number.isFinite(n) && (types.has('number') || Number.isInteger(n))) {
+          coerced.push(path);
+          return n;
+        }
+      }
+      if (types.has('boolean') && (text === 'true' || text === 'false')) {
+        coerced.push(path);
+        return text === 'true';
+      }
+      return v;
+    }
+    if (Array.isArray(v) && isRecord(s.items)) return v.map((item, i) => walk(s.items, item, `${path}/${i}`));
+    if (isRecord(v) && isRecord(s.properties)) {
+      const properties = s.properties as Record<string, unknown>;
+      const out: Record<string, unknown> = { ...v };
+      for (const key of Object.keys(v)) {
+        if (key in properties) out[key] = walk(properties[key], v[key], path ? `${path}/${key}` : key);
+      }
+      return out;
+    }
+    return v;
+  };
+  return { value: walk(schema, value, at), coerced };
 }
 
 /**
@@ -220,6 +283,16 @@ export function createToolInputValidator(
     // A list or an object sent as JSON text is read as what it spells, when that makes the input valid.
     const read = structuresFromText(named, isRecord(schema.properties) ? schema.properties : {});
     if (read.coerced.length > 0 && validate(read.value)) return { ok: true, value: read.value, coerced: read.coerced };
+    // A number or a true/false sent as text is read as itself, when that makes the input valid.
+    const scalars = scalarsFromText(schema, read.value);
+    if (scalars.coerced.length > 0 && validate(scalars.value)) {
+      return {
+        ok: true,
+        value: scalars.value as Record<string, unknown>,
+        coerced: [...read.coerced, ...scalars.coerced],
+        scalars: scalars.coerced,
+      };
+    }
     return { ok: false, errors };
   };
 

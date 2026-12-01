@@ -146,6 +146,90 @@ describe('an action called as a tool', () => {
   });
 });
 
+/** A tab with a room action that takes numbers: the box it is given is kept. */
+function boxTab() {
+  const runtime = createSurfaceRuntime({ form: 'index', announce: false, settle: { quietMs: 0, timeoutMs: 100 } });
+  const boxes: unknown[] = [];
+  const share = { type: 'number', minimum: 0, maximum: 1 };
+  runtime.mount(
+    defineSurface({
+      id: 'room:video-editor',
+      name: 'Video editor',
+      description: 'The video editor.',
+      actions: [
+        {
+          id: 'video_editor_matte_clip',
+          title: 'Remove background through the clip',
+          description: 'Removes a clip’s background, from its subject boxed on a frame.',
+          input: {
+            type: 'object',
+            properties: {
+              clipId: { type: 'string' },
+              boxLeft: share,
+              boxTop: share,
+              boxWidth: share,
+              boxHeight: share,
+              at: { type: 'number', minimum: 0 },
+              alsoTransparentClip: { type: 'boolean' },
+            },
+            required: ['clipId'],
+            additionalProperties: false,
+          },
+          handler: async (params) => {
+            boxes.push(params);
+            return { success: true, data: { started: 'Removing the background' } };
+          },
+        },
+      ],
+    }),
+    () => ({}),
+  );
+  const sent: OUIActionRequest[] = [];
+  const channel: UIActionChannel = {
+    dispatch: async (_room, request) => {
+      sent.push(request);
+      return { acknowledged: 1, accepted: 1 };
+    },
+    awaitResult: async (requestId) => runtime.execute(sent.find((r) => r.requestId === requestId)!),
+  };
+  return { channel, sent, boxes, snapshot: () => runtime.snapshot() };
+}
+
+// studio-api #892 (2026-12-01): Opus 5.5 called the editor's matte action by its own name, every value as text
+// ("boxLeft": "0.25", "at": "2"), was refused, and made the same call again with numbers: two calls for one.
+describe('an action called as a tool with its numbers as text', () => {
+  it('runs once, with the numbers and the true/false the text spells, and the model is told to send them as themselves', async () => {
+    const page = boxTab();
+    const { model, prompts } = scripted([
+      {
+        tool: 'video_editor_matte_clip',
+        input: { clipId: 'clip-boat', at: '2', boxLeft: '0.25', boxTop: '0.4', boxWidth: '0.5', boxHeight: '0.45', alsoTransparentClip: 'true' },
+      },
+    ]);
+    const { runAgentTurn } = await import('../orchestrator.js');
+    await runAgentTurn(config(model, page.channel), input(page.snapshot()));
+
+    expect(page.boxes).toEqual([
+      { clipId: 'clip-boat', at: 2, boxLeft: 0.25, boxTop: 0.4, boxWidth: 0.5, boxHeight: 0.45, alsoTransparentClip: true },
+    ]);
+    expect(page.sent.filter((r) => r.actionId === 'video_editor_matte_clip')).toHaveLength(1);
+    expect(prompts).toHaveLength(2);
+    const answer = JSON.stringify(prompts[1]);
+    expect(answer).toContain('read as the number or true/false it spells');
+    expect(answer).toContain('Send a number or a true/false as itself, not inside a string.');
+  });
+
+  it('still refuses text that spells no number, without running the action', async () => {
+    const page = boxTab();
+    const { model, prompts } = scripted([{ tool: 'video_editor_matte_clip', input: { clipId: 'clip-boat', boxLeft: 'a quarter' } }]);
+    const { runAgentTurn } = await import('../orchestrator.js');
+    await runAgentTurn(config(model, page.channel), input(page.snapshot()));
+
+    expect(page.boxes).toEqual([]);
+    expect(JSON.stringify(prompts[1])).toContain('must be number');
+  });
+});
+
 describe('actionCallAsUiAct', () => {
   const tools = { ui_act: {}, ui_read: {} };
   const isAction = (name: string) => (name === 'app_navigate' ? { id: name } : null);

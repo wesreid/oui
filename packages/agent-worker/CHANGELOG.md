@@ -1,5 +1,11 @@
 # @ouispec/agent-worker
 
+## 0.54.1
+
+### Patch Changes
+
+- A number or a true/false sent as text, where an action or tool takes a number (or a whole number) or a boolean and no string, is read as what it spells when that makes the input valid, and the model is told to send it as itself. A model that calls a page action by its own name writes every value as text: Opus 5.5 sent `"boxLeft": "0.25"`, was refused, and made the same call again with numbers.
+
 ## 0.54.0
 
 ### Minor Changes

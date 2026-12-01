@@ -1241,7 +1241,7 @@ export async function runAgentTurn(
       readFromText.length > 0 && payload && typeof payload === 'object' && !Array.isArray(payload)
         ? {
             ...(payload as Record<string, unknown>),
-            inputNote: inputAsTextNote(readFromText),
+            inputNote: inputAsTextNote(readFromText, validation.ok ? (validation.scalars ?? []) : []),
           }
         : payload;
 
@@ -3405,17 +3405,26 @@ function staffEntryText(entry: Extract<TurnHistoryMessage, { role: 'staff' }>): 
 }
 
 /** What the model is told of input that arrived as JSON text and was read as what it spells. */
-export function inputAsTextNote(readFromText: readonly string[]): string {
+export function inputAsTextNote(readFromText: readonly string[], scalars: readonly string[] = []): string {
   const whole = readFromText.includes(INPUT_AS_TEXT);
-  const properties = readFromText.filter((k) => k !== INPUT_AS_TEXT);
+  const asScalar = new Set(scalars);
+  const properties = readFromText.filter((k) => k !== INPUT_AS_TEXT && !asScalar.has(k));
+  const named = (keys: readonly string[]) => keys.map((k) => `"${k}"`).join(', ');
   const parts = [
     ...(whole ? ['The input arrived as JSON text and was read as the object it spells.'] : []),
     ...(properties.length > 0
       ? [
-          `${properties.map((k) => `"${k}"`).join(', ')} arrived as JSON text and ${properties.length === 1 ? 'was' : 'were'} read as the ` +
+          `${named(properties)} arrived as JSON text and ${properties.length === 1 ? 'was' : 'were'} read as the ` +
             'list or object it spells.',
         ]
       : []),
+    ...(scalars.length > 0
+      ? [`${named(scalars)} arrived as text and ${scalars.length === 1 ? 'was' : 'were'} read as the number or true/false it spells.`]
+      : []),
   ];
-  return `${parts.join(' ')} Send a list or an object as itself, not inside a string.`;
+  const send = [
+    ...(whole || properties.length > 0 ? ['a list or an object'] : []),
+    ...(scalars.length > 0 ? ['a number or a true/false'] : []),
+  ];
+  return `${parts.join(' ')} Send ${send.join(' and ')} as itself, not inside a string.`;
 }
