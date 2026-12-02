@@ -20,6 +20,11 @@
  *   When any number crosses the recogniser's own bar for silence or a guess
  *   (`recognitionDoubted`), the line says the message may not be the person
  *   speaking, and the model asks rather than acts on it.
+ * - **How the turn was ended** (`input.endOfTurn`, from a call service that
+ *   decides when the person has finished) is kept on the turn's context for
+ *   the host to store, and is not part of the line: the turn reaching the
+ *   model at all means the call service judged it finished, and the model
+ *   answers it the same whatever the probability or the pauses before it.
  * - **Where it goes:** in the turn's context, straight after the turn's
  *   message (step-messages.ts), never in the system prompt or in the
  *   message itself. The system prompt and the tools are a cached prefix, and

@@ -72,6 +72,31 @@ describe('readLiveCallTurnRequest', () => {
     expect(typed.ok && typed.request.input).toBeNull();
   });
 
+  it('keeps how the call service ended the turn of what the person said, beside the confidence', () => {
+    const confidence = { languageProbability: 0.998, noSpeechProb: 0.02, avgLogprob: -0.21, voicedSeconds: 1.62, audioSeconds: 2.4 };
+    const endOfTurn = {
+      probability: 0.91,
+      threshold: 0.7,
+      mode: 'adaptive',
+      decidedBy: 'confidence',
+      silenceMs: 340,
+      held: true,
+      holds: [{ kind: 'filler', silenceMs: 1850 }],
+      reopened: 0,
+      provisional: false,
+      speculative: false,
+      signals: { audio: 0.88, text: 0.93 },
+    };
+    const read = readLiveCallTurnRequest({ ...SPOKEN, input: { mode: 'voice', language: 'en', confidence, endOfTurn } });
+    expect(read.ok && read.request.input).toEqual({ mode: 'voice', language: 'en', confidence, endOfTurn });
+    // A message typed during the call had no turn for the call service to end.
+    const typed = readLiveCallTurnRequest({ ...SPOKEN, input: { mode: 'text', endOfTurn } });
+    expect(typed.ok && typed.request.input).toBeNull();
+    // Nor has an opening.
+    const opening = readLiveCallTurnRequest({ ...SPOKEN, kind: 'opening', text: '', input: { mode: 'voice', endOfTurn } });
+    expect(opening.ok && opening.request.input).toBeNull();
+  });
+
   it('reads a message typed during the call as typed: accepted, with no input, and the reply still spoken', () => {
     const typed = readLiveCallTurnRequest({ ...SPOKEN, text: 'Can you text me the link?', input: { mode: 'text' } });
     expect(typed).toEqual({
@@ -91,6 +116,8 @@ describe('readLiveCallTurnRequest', () => {
     expect(odd.ok && odd.request.input).toEqual({ mode: 'voice' });
     const unsure = readLiveCallTurnRequest({ ...SPOKEN, input: { mode: 'voice', confidence: { languageProbability: 3, noSpeechProb: 'x' } } });
     expect(unsure.ok && unsure.request.input).toEqual({ mode: 'voice' });
+    const undecided = readLiveCallTurnRequest({ ...SPOKEN, input: { mode: 'voice', endOfTurn: { decidedBy: 'silence', probability: 2, holds: [{ kind: 'uh' }] } } });
+    expect(undecided.ok && undecided.request.input).toEqual({ mode: 'voice' });
     const absent = readLiveCallTurnRequest({ ...SPOKEN, input: undefined, output: null, supersedes: undefined });
     expect(absent.ok && absent.request).toMatchObject({ input: null, output: null, supersedes: [] });
   });
