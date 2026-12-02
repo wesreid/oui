@@ -1,12 +1,5 @@
 # @ouispec/agent-realtime
 
-## 0.56.0
-
-### Patch Changes
-
-- Updated dependencies [126ddbc]
-  - @ouispec/agent-core@0.56.0
-
 ## 0.54.0
 
 ### Patch Changes
