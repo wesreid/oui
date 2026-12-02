@@ -420,7 +420,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
             apiSurface: config.apiSurfaceFactory ? config.apiSurfaceFactory({ userId, accountId, userToken }) : config.apiSurface,
             systemPrompt,
             ...(config.pageContext ? { pageContext: config.pageContext } : {}),
-            model: config.model,
+            model: config.modelFactory ? await config.modelFactory({ userId, accountId, turnId, userToken }) : config.model,
             promptCacheBreakpoint: config.promptCacheBreakpoint,
             ...(config.modelProviderOptions ? { modelProviderOptions: config.modelProviderOptions } : {}),
             maxToolRounds: maxRounds,
