@@ -262,6 +262,8 @@ export {
   LIVE_CALL_TYPED_INPUT_MODE,
   LIVE_CALL_LIMITS,
   LIVE_CALL_ERROR_MESSAGES,
+  LIVE_CALL_SPEAK_KEY,
+  readLiveCallLine,
 } from './live-call/protocol.js';
 export type {
   LiveCallTurnKind,
@@ -271,6 +273,8 @@ export type {
   LiveCallRequestReading,
   LiveCallClient,
   LiveCallClientUi,
+  LiveCallSpokenText,
+  LiveCallLine,
 } from './live-call/protocol.js';
 export { DEFAULT_KEEP_ALIVE_MS as LIVE_CALL_KEEP_ALIVE_MS } from './live-call/event-stream.js';
 // Whether the model may look at the person's camera on a turn: read, and told to the model; and the look itself.

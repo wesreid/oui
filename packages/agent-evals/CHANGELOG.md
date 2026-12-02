@@ -1,5 +1,12 @@
 # @ouispec/agent-evals
 
+## 0.55.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/agent-worker@0.55.0
+
 ## 0.54.0
 
 ### Patch Changes

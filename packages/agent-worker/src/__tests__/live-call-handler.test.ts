@@ -298,7 +298,7 @@ describe('how the stream ends', () => {
     expect((await call(await mount(runner), {})).events).toEqual([{ event: 'done', data: { stopReason: 'taken_over' } }]);
   });
 
-  it('reads back the host’s spoken readback when it wrote one', async () => {
+  it('reads back the preview’s readback as shown, and the host’s spoken readback as said, when it wrote one', async () => {
     const runner = stubRunner(async (p, emit) => {
       emit(AGENT_SOCKET_EVENTS.APPROVAL_REQUIRED, {
         approvalId: 'call_1',
@@ -312,8 +312,30 @@ describe('how the stream ends', () => {
     const { events } = await call(await mount(runner), {});
     expect(events[0]).toEqual({
       event: 'readback',
-      data: { approvalId: 'call_1', text: 'Book a visit on October twenty-eighth at one thirty.', expiresAt: '2026-10-23T12:05:00.000Z' },
+      data: {
+        approvalId: 'call_1',
+        text: 'Book a visit on 2026-10-28 at 13:30.',
+        speak: 'Book a visit on October twenty-eighth at one thirty.',
+        expiresAt: '2026-10-23T12:05:00.000Z',
+      },
     });
+  });
+
+  it('reads back a readback with no spoken copy, or one the same as it, as written, with no speak', async () => {
+    for (const spokenReadback of [undefined, 'Book a visit.']) {
+      const runner = stubRunner(async (p, emit) => {
+        emit(AGENT_SOCKET_EVENTS.APPROVAL_REQUIRED, {
+          approvalId: 'call_1',
+          expiresAt: Date.UTC(2026, 9, 23, 12, 5),
+          preview: { title: 'Book', arguments: [], readback: 'Book a visit.', ...(spokenReadback ? { spokenReadback } : {}) },
+        });
+        emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Book a visit.', readback: true });
+        emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'awaiting_approval' });
+        return { status: 'completed', turnId: p.turnId, rounds: 1 };
+      });
+      const { events } = await call(await mount(runner), {});
+      expect(events[0]).toEqual({ event: 'readback', data: { approvalId: 'call_1', text: 'Book a visit.', expiresAt: '2026-10-23T12:05:00.000Z' } });
+    }
   });
 
   it('never reads back an approval its stopped turn withdrew', async () => {
@@ -483,6 +505,132 @@ describe('what of the reply is spoken', () => {
   });
 });
 
+describe('a reply shown one way and said another', () => {
+  /** Nova's price line in three pieces, each with the words the voice says for it. */
+  const priced: Script = async (p, emit) => {
+    emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'The 2020 GL 450 ', speak: 'The twenty-twenty G-L four-fifty ', step: 0 });
+    emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'is priced at $26,795.', speak: 'is priced at twenty-six seven ninety-five.', step: 0 });
+    emit(AGENT_SOCKET_EVENTS.TOKEN, { text: ' Want to see it?', step: 0 });
+    emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 0, calledTools: false, final: true });
+    emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+    return { status: 'completed', turnId: p.turnId, rounds: 1 };
+  };
+  const shown = (events: Array<{ event: string; data: unknown }>) =>
+    events.filter((e) => e.event === 'text').map((e) => (e.data as { text: string }).text).join('');
+  const said = (events: Array<{ event: string; data: unknown }>) =>
+    events
+      .filter((e) => e.event === 'text')
+      .map((e) => (e.data as { text: string; speak?: string }).speak ?? (e.data as { text: string }).text)
+      .join('');
+
+  it('sends each token’s spoken form beside its text, on the same event, and a token without one as written', async () => {
+    const { events } = await call(await mount(stubRunner(priced)), {});
+    expect(events).toEqual([
+      { event: 'text', data: { text: 'The 2020 GL 450 ', speak: 'The twenty-twenty G-L four-fifty ' } },
+      { event: 'text', data: { text: 'is priced at $26,795.', speak: 'is priced at twenty-six seven ninety-five.' } },
+      { event: 'text', data: { text: ' Want to see it?' } },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+    expect(shown(events)).toBe('The 2020 GL 450 is priced at $26,795. Want to see it?');
+    expect(said(events)).toBe('The twenty-twenty G-L four-fifty is priced at twenty-six seven ninety-five. Want to see it?');
+  });
+
+  it('with final-round, sends the round as one piece, each form joined on its own', async () => {
+    const { events } = await call(await mount(stubRunner(priced), { speak: 'final-round' }), {});
+    expect(events).toEqual([
+      {
+        event: 'text',
+        data: {
+          text: 'The 2020 GL 450 is priced at $26,795. Want to see it?',
+          speak: 'The twenty-twenty G-L four-fifty is priced at twenty-six seven ninety-five. Want to see it?',
+        },
+      },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+  });
+
+  it('with final-round, sets the round off from the holding line in both forms, and says the holding line’s spoken form', async () => {
+    const runner = stubRunner(async (p, emit) => {
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Let me check.', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED, { toolUseId: 'call_1', name: 'inventory_search', input: {} });
+      emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 0, calledTools: true, final: false });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'It is $26,795.', speak: 'It is twenty-six seven ninety-five.', step: 1 });
+      emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 1, calledTools: false, final: true });
+      emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+      return { status: 'completed', turnId: p.turnId, rounds: 2 };
+    });
+    const holdingLine = { text: 'One moment while I check the 2020 GL 450.', speak: 'One moment while I check the twenty-twenty G-L four-fifty.' };
+    const { events } = await call(await mount(runner, { speak: 'final-round', holdingLine }), {});
+    expect(events).toEqual([
+      { event: 'text', data: holdingLine },
+      { event: 'text', data: { text: '\n\nIt is $26,795.', speak: '\n\nIt is twenty-six seven ninety-five.' } },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+  });
+
+  it('shows a piece whose spoken form is empty and says nothing of it; says a piece with no text and shows nothing', async () => {
+    const runner = stubRunner(async (p, emit) => {
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: '', speak: '[warmly] ', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Stock number A1234. ', speak: '', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'It is ready.', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+      return { status: 'completed', turnId: p.turnId, rounds: 1 };
+    });
+    const { events } = await call(await mount(runner), {});
+    expect(events.filter((e) => e.event === 'text').map((e) => e.data)).toEqual([
+      { text: '', speak: '[warmly] ' },
+      { text: 'Stock number A1234. ', speak: '' },
+      { text: 'It is ready.' },
+    ]);
+    expect(shown(events)).toBe('Stock number A1234. It is ready.');
+    expect(said(events)).toBe('[warmly] It is ready.');
+  });
+
+  it('sends nothing for a first piece blank in both forms, and reads past a spoken form that is not text', async () => {
+    const runner = stubRunner(async (p, emit) => {
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: '  ', speak: ' ', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Hello.', speak: 42, step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+      return { status: 'completed', turnId: p.turnId, rounds: 1 };
+    });
+    const { events } = await call(await mount(runner), {});
+    expect(events).toEqual([
+      { event: 'text', data: { text: 'Hello.' } },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+  });
+
+  it('greets with the template’s text, stored and shown, and its spoken form said', async () => {
+    const runner = stubRunner(async (p) => ({ status: 'completed', turnId: p.turnId, rounds: 1 }));
+    const url = await mount(runner, {
+      opening: () => ({ text: '  Welcome to Northside Motors. The 2020 GL 450 is $26,795 today. ', speak: ' Welcome to Northside Motors. The twenty-twenty G-L four-fifty is twenty-six seven ninety-five today.' }),
+    });
+    const { events } = await call(url, { kind: 'opening', text: '' });
+    expect(events).toEqual([
+      {
+        event: 'text',
+        data: {
+          text: 'Welcome to Northside Motors. The 2020 GL 450 is $26,795 today.',
+          speak: 'Welcome to Northside Motors. The twenty-twenty G-L four-fifty is twenty-six seven ninety-five today.',
+        },
+      },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+  });
+
+  it('greets with a template’s spoken form equal to its text as written, with no speak; refuses a greeting that is not a line', async () => {
+    const same = await call(await mount(stubRunner(async (p) => ({ status: 'completed', turnId: p.turnId, rounds: 1 })), { opening: () => ({ text: 'Hello.', speak: 'Hello.' }) }), {
+      kind: 'opening',
+      text: '',
+    });
+    expect(same.events[0]).toEqual({ event: 'text', data: { text: 'Hello.' } });
+    const runner = stubRunner(async (p) => ({ status: 'completed', turnId: p.turnId, rounds: 1 }));
+    const bad = await call(await mount(runner, { opening: () => ({ words: 'Hello.' }) as never }), { kind: 'opening', text: '' });
+    expect(bad.events).toEqual([{ event: 'error', data: { code: 'WORKER_ERROR', message: 'The turn failed.' } }]);
+    expect(runner.payloads).toEqual([]);
+  });
+});
+
 describe('createLiveCallTurnHandler', () => {
   it('names what is missing', () => {
     const runner = stubRunner(async (p) => ({ status: 'completed', turnId: p.turnId, rounds: 0 }));
@@ -497,7 +645,13 @@ describe('createLiveCallTurnHandler', () => {
     const base = { runner, credential: CREDENTIAL, resolveTurn: () => null };
     expect(() => createLiveCallTurnHandler({ ...base, speak: 'some' as never })).toThrow(/speak must be one of all, final-round/);
     expect(() => createLiveCallTurnHandler({ ...base, holdingLine: 'One moment.' })).toThrow(/holdingLine is spoken only with speak: 'final-round'/);
-    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: 7 as never })).toThrow(/holdingLine must be a string or a function/);
+    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: 7 as never })).toThrow(/holdingLine must be a string, \{ text: string, speak\?: string \} or a function/);
     expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: 'One moment.' })).not.toThrow();
+    expect(() =>
+      createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: { text: 'One moment.', speak: 'One moment.' } }),
+    ).not.toThrow();
+    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: { text: 'One moment.', speak: 7 } as never })).toThrow(
+      /holdingLine must be a string, \{ text: string, speak\?: string \} or a function/,
+    );
   });
 });

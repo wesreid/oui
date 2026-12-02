@@ -98,12 +98,25 @@
  *
  * and the answer is `200 text/event-stream`:
  *
- *   event: text       data: { "text": "…" }                               the reply, piece by piece
- *   event: readback   data: { "approvalId", "text", "expiresAt" }         an approval's readback, verbatim
- *   event: done       data: { "stopReason"?: "…" }                        the turn is over
- *   event: error      data: { "code": "…", "message": "…" }               the turn failed
+ *   event: text       data: { "text": "…", "speak"?: "…" }                          the reply, piece by piece
+ *   event: readback   data: { "approvalId", "text", "speak"?, "expiresAt" }         an approval's readback, verbatim
+ *   event: done       data: { "stopReason"?: "…" }                                  the turn is over
+ *   event: error      data: { "code": "…", "message": "…" }                         the turn failed
  *
  * with `: keep-alive` comments while nothing else is sent.
+ *
+ * **Shown and spoken.** `text` is the reply as people read it: the call's
+ * captions, its transcript and every copy a person sees. `speak`, when a
+ * piece carries it, is the same piece as the voice says it ("It's priced at
+ * twenty-six seven ninety-five." beside "It's priced at $26,795."), voice
+ * directions included; the call service speaks it in place of `text`. A piece
+ * without `speak` is said as written, as before `speak` existed. Pieces are
+ * concatenated per stream: what is shown is every piece's `text`, in order;
+ * what is said is every piece's `speak`, or its `text` where it has none. So
+ * a piece belongs to both streams at once, and its caption and its audio stay
+ * together. `speak: ""` shows a piece and says nothing of it (a stock number
+ * on screen); `text: ""` with `speak` says a piece and shows nothing (a
+ * direction of the voice's own). A piece blank in both is no reply.
  */
 import { readMessageInput, readReplyOutput, type MessageInput, type ReplyOutput } from '@ouispec/agent-core';
 import { VISION_LIMITS, readTurnVision, type TurnVision } from '../prompt/vision.js';
@@ -224,17 +237,73 @@ export interface LiveCallTurnRequest {
   client: LiveCallClient | null;
 }
 
+/**
+ * A piece of a reply as it is shown (`text`) and, when the voice says it
+ * otherwise, as it is said (`speak`). Without `speak` the voice says `text`.
+ * See the file's comment for how pieces join.
+ */
+export interface LiveCallSpokenText {
+  /** As people read it: captions, transcript, every copy a person sees. */
+  text: string;
+  /** As the voice says it, voice directions included. Absent: `text` is said. */
+  speak?: string;
+}
+
+/**
+ * A line of the host's own that the call says (an opening's greeting, a
+ * holding line): its words, or its shown and spoken forms
+ * (`{ text: 'One moment while I check the 2020 Highlander.', speak: 'One moment while I check the twenty-twenty Highlander.' }`).
+ */
+export type LiveCallLine = string | LiveCallSpokenText;
+
+/**
+ * `line` as a piece to send: trimmed, with `speak` kept only where it says
+ * something other than `text`. Null when there is nothing to show or say
+ * (null, undefined, blank). What is neither a string nor `{ text: string,
+ * speak?: string }` is refused, naming `what`.
+ */
+export function readLiveCallLine(line: unknown, what: string): LiveCallSpokenText | null {
+  if (line === null || line === undefined) return null;
+  if (typeof line === 'string') return line.trim() ? { text: line.trim() } : null;
+  const piece = line as Partial<Record<keyof LiveCallSpokenText, unknown>>;
+  if (
+    typeof line !== 'object' ||
+    Array.isArray(line) ||
+    typeof piece.text !== 'string' ||
+    (piece.speak !== undefined && typeof piece.speak !== 'string')
+  ) {
+    throw new Error(`[agent-sdk] ${what} must be a string or { text: string, speak?: string }`);
+  }
+  const text = piece.text.trim();
+  const speak = piece.speak?.trim();
+  if (!text && !speak) return null;
+  return speak === undefined || speak === text ? { text } : { text, speak };
+}
+
+/**
+ * The key a turn's `agent:token` event carries a piece's spoken form under,
+ * for a host that writes one (its runner's `observe` adds it beside `text`).
+ * The live-call handler sends it as the `text` event's `speak`; the room and
+ * every other reader of the event read past it.
+ */
+export const LIVE_CALL_SPEAK_KEY = 'speak';
+
 /** The events of a live-call turn's response stream. */
 export interface LiveCallStreamEvents {
-  /** A piece of the reply's text. Pieces are concatenated in order. */
-  text: { text: string };
+  /**
+   * A piece of the reply: `text` as it is shown, `speak` (when present) as it
+   * is said. Pieces are concatenated in order, each stream on its own.
+   */
+  text: LiveCallSpokenText;
   /**
    * The turn stopped at a call that needs the person's approval: `text` is its
-   * readback, built from the action's declaration, to be spoken verbatim after
-   * any text already sent. The person's next utterance comes as an ordinary
-   * `message`; the host decides whether it approves.
+   * readback, built from the action's declaration, as it is shown, and
+   * `speak` (the host's `spokenReadback`, when it wrote one) as it is said.
+   * Either is spoken verbatim after any text already sent. The person's next
+   * utterance comes as an ordinary `message`; the host decides whether it
+   * approves.
    */
-  readback: { approvalId: string; text: string; expiresAt: string };
+  readback: { approvalId: string; text: string; speak?: string; expiresAt: string };
   /**
    * The turn is over. `stopReason` is how it ended: `complete`,
    * `awaiting_approval`, `present_options`, `time_limit`, `output_limit` or
