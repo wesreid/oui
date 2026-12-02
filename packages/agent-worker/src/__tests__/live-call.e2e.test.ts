@@ -26,7 +26,7 @@ import {
 } from './support/fixture-product.js';
 import { FixtureConversation } from './support/fixture-turn.js';
 import { chunk, sse, type ChatRequest, type ScriptedReply } from './support/replay.js';
-import { createAgentTurnRunner, type TurnOutcome } from '../runtime/turn-runner.js';
+import { createAgentTurnRunner, type AgentTurnRunner, type TurnOutcome } from '../runtime/turn-runner.js';
 import { startContainerAgentWorker, DEFAULT_LIVE_CALL_PATH } from '../container/server.js';
 import {
   createLiveCallTurnHandler,
@@ -76,8 +76,11 @@ const ON_INBOX = { currentPath: '/inbox', oui: { surfaces: [shellSurface, inboxS
 
 // ─── The model ──────────────────────────────────────────────────────────────
 
-/** One model request's answer: a scripted reply, a reply whose stream stays open until the turn is stopped, or a provider failure. */
-type ModelStep = ScriptedReply | { hold: string } | { fail: number };
+/**
+ * One model request's answer: a scripted reply, a reply streamed in several pieces, a reply whose
+ * stream stays open until the turn is stopped, or a provider failure.
+ */
+type ModelStep = ScriptedReply | { pieces: string[] } | { hold: string } | { fail: number };
 
 /**
  * OpenAI Chat Completions through the real provider package, answering its
@@ -113,6 +116,12 @@ function scriptedModel(steps: ModelStep[]): { model: LanguageModel; requests: Ch
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
     const chunks: unknown[] = [];
+    if ('pieces' in step) {
+      for (const piece of step.pieces) chunks.push(chunk([{ index: 0, delta: { role: 'assistant', content: piece }, finish_reason: null }]));
+      chunks.push(chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]));
+      chunks.push(chunk([], { usage: { prompt_tokens: 500, completion_tokens: 20, total_tokens: 520 } }));
+      return new Response(Buffer.from(sse(chunks).bodyBase64, 'base64'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
     if (step.text) chunks.push(chunk([{ index: 0, delta: { role: 'assistant', content: step.text }, finish_reason: null }]));
     if (step.toolCalls?.length) {
       chunks.push(
@@ -203,6 +212,8 @@ interface CallProductOptions {
   speech?: Pick<LiveCallTurnOptions, 'speak' | 'holdingLine'>;
   /** The page the conversation is open on, when not the inbox. */
   context?: Record<string, unknown>;
+  /** The product's own runner around the SDK's, as a host that shapes what its calls say wraps it. */
+  wrapRunner?: (runner: AgentTurnRunner) => AgentTurnRunner;
 }
 
 function runtimeConfig(name: string, options: CallProductOptions, state: Pick<CallProduct, 'conversation' | 'histories' | 'persisted'>): AgentRuntimeConfig<object> {
@@ -281,7 +292,8 @@ async function startCallProduct(options: CallProductOptions): Promise<CallProduc
     decisions: [] as CallProduct['decisions'],
   };
   const outcomes: TurnOutcome[] = [];
-  const runner = createAgentTurnRunner(runtimeConfig(`call-${n}`, options, state));
+  const sdkRunner = createAgentTurnRunner(runtimeConfig(`call-${n}`, options, state));
+  const runner = options.wrapRunner ? options.wrapRunner(sdkRunner) : sdkRunner;
   const handler = createLiveCallTurnHandler({
     runner,
     credential: [CREDENTIAL, NEXT_CREDENTIAL],
@@ -844,10 +856,11 @@ describe('what the product decides for its calls', () => {
     try {
       const ask = turnRequest(call, { text: 'Resérveme el miércoles.', input: { mode: 'voice', language: 'es' } });
       const first = await streamOf(await post(call.url, ask));
-      // The caller hears the copy written for a voice.
+      // The caller hears the copy written for a voice, and reads the product's copy in the call's captions.
       expect(first.events.find((e) => e.event === 'readback')!.data).toMatchObject({
         approvalId: 'call_visit_1',
-        text: 'Reservar la visita el miércoles veintiocho de octubre, teléfono terminado en cero cero cinco dos.',
+        text: 'Reservar la visita: el miércoles 28 de octubre, teléfono terminado en 0052. (es)',
+        speak: 'Reservar la visita el miércoles veintiocho de octubre, teléfono terminado en cero cero cinco dos.',
       });
       // The page's card shows the product's copy: no phone number, the caller's language.
       const [card] = call.tab
@@ -913,6 +926,106 @@ describe('what the product decides for its calls', () => {
       expect(call.persisted).toEqual([]);
       expect(call.outcomes).toEqual([{ status: 'refused', turnId: body.turnId, reason: 'refused by beforeTurn', refusedBy: 'beforeTurn' }]);
       expect(call.tab.turnEvents(body.turnId)).toEqual([]);
+    } finally {
+      await call.close();
+    }
+  }, 30_000);
+});
+
+describe('a reply shown one way and said another', () => {
+  /** The product's spoken-form dictionary: what its voice says for the figures and codes it writes. */
+  const SAID_AS: Array<[RegExp, string]> = [
+    [/\$26,795/g, 'twenty-six seven ninety-five'],
+    [/\b2020\b/g, 'twenty-twenty'],
+    [/\bGL 450\b/g, 'G-L four-fifty'],
+  ];
+  const sayAloud = (text: string) => SAID_AS.reduce((said, [written, words]) => said.replace(written, words), text);
+  /** The product's runner: each token of a call's reply carries its spoken form, where it has one, under `speak`. */
+  const speaksAloud = (runner: AgentTurnRunner): AgentTurnRunner => {
+    const host = <H extends { observe?: (event: string, data: unknown) => void }>(given: H | undefined): H | undefined =>
+      given?.observe
+        ? {
+            ...given,
+            observe: (event: string, data: unknown) => {
+              const token = data as { text?: unknown } | null;
+              if (event !== AGENT_SOCKET_EVENTS.TOKEN || typeof token?.text !== 'string' || sayAloud(token.text) === token.text) return given.observe!(event, data);
+              given.observe!(event, { ...(data as Record<string, unknown>), speak: sayAloud(token.text) });
+            },
+          }
+        : given;
+    return {
+      get model() {
+        return runner.model;
+      },
+      get logger() {
+        return runner.logger;
+      },
+      run: (payload, given) => runner.run(payload, host(given)),
+      reply: (payload, text, given) => runner.reply(payload, text, host(given)),
+    };
+  };
+  const shown = (stream: EventStreamReader) => stream.text();
+  const said = (stream: EventStreamReader) =>
+    stream.events
+      .filter((e) => e.event === 'text')
+      .map((e) => (typeof e.data.speak === 'string' ? e.data.speak : (e.data.text as string)))
+      .join('');
+
+  it('streams a price the caller reads as $26,795 and hears as twenty-six seven ninety-five: the page and the store keep what is shown', async () => {
+    const m = scriptedModel([{ pieces: ['The 2020 GL 450 ', 'is priced at $26,795.', ' Want to come see it?'] }]);
+    const call = await startCallProduct({
+      model: m.model,
+      wrapRunner: speaksAloud,
+      opening: () => ({ text: 'Welcome to Northside Motors, home of the 2020 GL 450.', speak: 'Welcome to Northside Motors, home of the twenty-twenty G-L four-fifty.' }),
+    });
+    try {
+      // ── The opening: the template's line, shown and said ──
+      const opening = turnRequest(call, { kind: 'opening', text: '' });
+      const greeted = await streamOf(await post(call.url, opening));
+      expect(greeted.events).toEqual([
+        {
+          event: 'text',
+          data: { text: 'Welcome to Northside Motors, home of the 2020 GL 450.', speak: 'Welcome to Northside Motors, home of the twenty-twenty G-L four-fifty.' },
+        },
+        { event: 'done', data: { stopReason: 'complete' } },
+      ]);
+      await call.tab.waitForTurn(AGENT_SOCKET_EVENTS.TURN_COMPLETE, opening.turnId);
+      expect(roomText(call.tab, opening.turnId)).toBe('Welcome to Northside Motors, home of the 2020 GL 450.');
+
+      // ── The answer, in three pieces ──
+      const body = turnRequest(call, { text: 'How much is the GL?' });
+      const stream = await streamOf(await post(call.url, body));
+      await call.tab.waitForTurn(AGENT_SOCKET_EVENTS.TURN_COMPLETE, body.turnId);
+      const pieces = stream.events.filter((e) => e.event === 'text').map((e) => e.data);
+      expect(pieces.length).toBeGreaterThanOrEqual(2);
+      // What the call shows (captions, transcript) and what its voice says, each joined on its own.
+      expect(shown(stream)).toBe('The 2020 GL 450 is priced at $26,795. Want to come see it?');
+      expect(said(stream)).toBe('The twenty-twenty G-L four-fifty is priced at twenty-six seven ninety-five. Want to come see it?');
+      expect(said(stream)).not.toMatch(/\d|\$/);
+      // Each piece's two forms are the same words: a caption and its audio belong together.
+      for (const piece of pieces) expect(sayAloud(piece.text as string)).toBe(piece.speak ?? piece.text);
+      expect(pieces.some((piece) => piece.speak === undefined)).toBe(true);
+      expect(stream.events.at(-1)).toEqual({ event: 'done', data: { stopReason: 'complete' } });
+
+      // ── What the page got and the product stored: the reply as written, never its spoken form ──
+      expect(roomText(call.tab, body.turnId)).toBe('The 2020 GL 450 is priced at $26,795. Want to come see it?');
+      expect(JSON.stringify(call.tab.turnEvents(body.turnId))).not.toContain('twenty-six seven ninety-five');
+      expect(call.persisted.map((p) => p.messages.filter((msg) => msg.role === 'assistant').map((msg) => msg.content))).toEqual([
+        ['Welcome to Northside Motors, home of the 2020 GL 450.'],
+        ['The 2020 GL 450 is priced at $26,795. Want to come see it?'],
+      ]);
+    } finally {
+      await call.close();
+    }
+  }, 30_000);
+
+  it('streams a reply with no spoken form exactly as before: no speak on any event', async () => {
+    const m = scriptedModel([{ pieces: ['Your reports ', 'are on screen.'] }]);
+    const call = await startCallProduct({ model: m.model });
+    try {
+      const stream = await streamOf(await post(call.url, turnRequest(call, { text: 'Where are my reports?' })));
+      expect(stream.text()).toBe('Your reports are on screen.');
+      for (const e of stream.events) expect(e.data).not.toHaveProperty('speak');
     } finally {
       await call.close();
     }
