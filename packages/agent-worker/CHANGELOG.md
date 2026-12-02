@@ -1,5 +1,14 @@
 # @ouispec/agent-worker
 
+## 0.56.0
+
+### Minor Changes
+
+- A host can choose the model for each turn. `AgentRuntimeConfig.modelFactory({ userId, accountId, turnId, userToken })` runs once at the start of every turn, and the turn's model calls all use what it returns. A host whose model sits behind a gateway that checks and records the caller builds the model there with the turn's `userToken`, so the call is authorized and logged as that person and not as the worker's own identity.
+
+  - `model` stays required: it names the model in logs and in `recordTurnStart`, and it is every turn's model when there is no factory. A host without a factory behaves exactly as before.
+  - A factory that throws or rejects fails that turn, reported like any other turn failure. The worker never falls back to `model`, which would be a call made as the wrong identity.
+
 ## 0.55.0
 
 ### Minor Changes
