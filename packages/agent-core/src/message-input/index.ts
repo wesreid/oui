@@ -17,6 +17,13 @@
  * a recogniser hears words in background noise, and a message it was unsure
  * of may not be the person speaking at all.
  *
+ * A message whose turn a call service ended itself, by deciding the person had
+ * finished rather than paused, can also say how that was decided, under
+ * `input.endOfTurn`: the end-of-turn probability and the threshold it was held
+ * to, what took the turn, the pauses it waited through and the silence when it
+ * was taken. It is the record of the decision, for the host to store with the
+ * message; the worker tells the model nothing of it.
+ *
  * Both arrive from outside the worker, so every reader takes them through
  * `readMessageInput` and `readReplyOutput`, which keep only what they
  * recognise.
@@ -61,6 +68,90 @@ export interface MessageInput {
   language?: string;
   /** How sure the recogniser was of the message, when the service that transcribed it says. */
   confidence?: MessageInputConfidence;
+  /** How the message's turn was ended, when the service that ended it says. */
+  endOfTurn?: MessageInputEndOfTurn;
+}
+
+/**
+ * How a call service decides that the person has finished: `adaptive`, by
+ * its own end-of-turn probability and wait limits, or `agent`, where the
+ * brain is sent provisional turns and may answer or wait.
+ */
+export const MESSAGE_INPUT_END_OF_TURN_MODES = ['adaptive', 'agent'] as const;
+
+export type MessageInputEndOfTurnMode = (typeof MESSAGE_INPUT_END_OF_TURN_MODES)[number];
+
+/**
+ * What took the turn: the probability reaching the threshold (`confidence`),
+ * the maximum wait (`max_wait`), the longer wait after the person asked for
+ * time (`extended_wait`), the brain in `agent` mode (`agent`), or the caller's
+ * own client when the call service had not taken it (`backstop`).
+ */
+export const MESSAGE_INPUT_END_OF_TURN_DECIDERS = ['confidence', 'max_wait', 'extended_wait', 'agent', 'backstop'] as const;
+
+export type MessageInputEndOfTurnDecider = (typeof MESSAGE_INPUT_END_OF_TURN_DECIDERS)[number];
+
+/**
+ * Why a pause did not end the turn: the person ended on a filler ("uh"), a
+ * thinking phrase ("let me see…"), a request to wait ("hold on"), a word that
+ * leaves the sentence open ("and…"), or the probability was below the
+ * threshold (`low_confidence`). The kind only, never the words.
+ */
+export const MESSAGE_INPUT_END_OF_TURN_HOLD_KINDS = ['filler', 'thinking', 'wait_request', 'open_ending', 'low_confidence'] as const;
+
+export type MessageInputEndOfTurnHoldKind = (typeof MESSAGE_INPUT_END_OF_TURN_HOLD_KINDS)[number];
+
+/** One pause the turn waited through: why it was held, and how long the silence lasted. */
+export interface MessageInputEndOfTurnHold {
+  kind: MessageInputEndOfTurnHoldKind;
+  /** The silence, in whole milliseconds, before the person spoke again or the wait ended. */
+  silenceMs: number;
+}
+
+/** The end-of-turn models' own probabilities that the turn was complete, 0–1, before they were fused. */
+export interface MessageInputEndOfTurnSignals {
+  /** From the audio: how the person sounded as they stopped. Absent when that model gave none. */
+  audio?: number;
+  /** From the running transcript. Absent when that model gave none. */
+  text?: number;
+}
+
+/**
+ * How a spoken message's turn was ended, as the call service that took it
+ * decided. Every field is optional: one the service did not send is absent,
+ * never guessed.
+ */
+export interface MessageInputEndOfTurn {
+  /** The fused probability, 0–1, that the person had finished when the turn was taken (or sent). */
+  probability?: number;
+  /** The probability the turn was held to, 0–`MESSAGE_INPUT_END_OF_TURN_LIMITS.maxThreshold`: higher is more patient. */
+  threshold?: number;
+  /** How the session decides the end of a turn. */
+  mode?: MessageInputEndOfTurnMode;
+  /** What took the turn; null on a speculative turn, which has not been taken yet. */
+  decidedBy?: MessageInputEndOfTurnDecider | null;
+  /** The silence, in whole milliseconds, when the turn was taken, or when it was sent if provisional or speculative. */
+  silenceMs?: number;
+  /** Whether the turn waited through at least one pause it held (a hold or a doubtful pause) before it was taken. */
+  held?: boolean;
+  /** Each pause the turn waited through, in order: possibly none. */
+  holds?: MessageInputEndOfTurnHold[];
+  /** How many times speech after the turn was taken reopened it, before the reply was heard. */
+  reopened?: number;
+  /**
+   * In `agent` mode, a turn sent at a pause before the call service took it:
+   * the brain may answer it, or end with `stopReason: "waiting"` and no text.
+   * Sent only to a brain whose endpoint declares `acceptsProvisionalTurns`.
+   */
+  provisional?: boolean;
+  /**
+   * A turn started early, at a pause likely to end it, that the call service
+   * may still cancel if the person speaks again. Sent only to a brain whose
+   * endpoint declares `acceptsSpeculativeTurns`.
+   */
+  speculative?: boolean;
+  /** The end-of-turn models' own probabilities. */
+  signals?: MessageInputEndOfTurnSignals;
 }
 
 /** The longest audio a message's confidence speaks of: longer is not one message's audio. */
@@ -81,19 +172,118 @@ const CONFIDENCE_RANGES: Record<keyof MessageInputConfidence, readonly [number, 
   audioSeconds: [0, MAX_MESSAGE_INPUT_SECONDS],
 };
 
+/** A JSON object: not null, not an array. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A finite number in the closed range [min, max]. */
+function inRange(n: unknown, min: number, max: number): n is number {
+  return typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
+}
+
+/** A whole number in the closed range [min, max]. */
+function wholeInRange(n: unknown, min: number, max: number): n is number {
+  return Number.isInteger(n) && inRange(n, min, max);
+}
+
+/** `value` when it is one of `known`, else undefined. */
+function oneOf<T extends string>(value: unknown, known: readonly T[]): T | undefined {
+  return typeof value === 'string' && (known as readonly string[]).includes(value) ? (value as T) : undefined;
+}
+
 /**
  * `value` as a message's confidence, or null when it holds none: each field is
  * kept only as a finite number in its range, anything else is left out, and an
  * object with nothing left is null.
  */
 export function readMessageInputConfidence(value: unknown): MessageInputConfidence | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const given = value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
   const kept: MessageInputConfidence = {};
   for (const [key, [min, max]] of Object.entries(CONFIDENCE_RANGES) as [keyof MessageInputConfidence, readonly [number, number]][]) {
-    const n = given[key];
-    if (typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max) kept[key] = n;
+    const n = value[key];
+    if (inRange(n, min, max)) kept[key] = n;
   }
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
+/** Limits on `MessageInputEndOfTurn`: past them a value is not the record of one turn, and is left out. */
+export const MESSAGE_INPUT_END_OF_TURN_LIMITS = {
+  /** The highest threshold a session may set. */
+  maxThreshold: 0.95,
+  /** The longest silence kept, in milliseconds: as long as the longest audio a message speaks of. */
+  maxSilenceMs: MAX_MESSAGE_INPUT_SECONDS * 1_000,
+  /** The most holds kept: the first this many valid ones, in order. */
+  maxHolds: 64,
+  /** The most reopenings kept: more is not one turn. */
+  maxReopened: 1_000,
+} as const;
+
+/** One hold, or null when its kind is unknown or its silence is not whole milliseconds in range. */
+function readHold(value: unknown): MessageInputEndOfTurnHold | null {
+  if (!isRecord(value)) return null;
+  const kind = oneOf(value.kind, MESSAGE_INPUT_END_OF_TURN_HOLD_KINDS);
+  if (!kind || !wholeInRange(value.silenceMs, 0, MESSAGE_INPUT_END_OF_TURN_LIMITS.maxSilenceMs)) return null;
+  return { kind, silenceMs: value.silenceMs };
+}
+
+/**
+ * The holds a list gives, each read on its own and the first
+ * `maxHolds` valid ones kept in order. An empty list is kept: the turn waited
+ * through none. A list none of whose entries is a hold is left out, rather
+ * than read as no holds.
+ */
+function readHolds(value: unknown): MessageInputEndOfTurnHold[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  if (value.length === 0) return [];
+  const holds: MessageInputEndOfTurnHold[] = [];
+  for (const entry of value) {
+    const hold = readHold(entry);
+    if (hold) holds.push(hold);
+    if (holds.length === MESSAGE_INPUT_END_OF_TURN_LIMITS.maxHolds) break;
+  }
+  return holds.length > 0 ? holds : undefined;
+}
+
+/** The models' signals, each kept only as a probability 0–1; undefined when none is. */
+function readSignals(value: unknown): MessageInputEndOfTurnSignals | undefined {
+  if (!isRecord(value)) return undefined;
+  const signals: MessageInputEndOfTurnSignals = {};
+  if (inRange(value.audio, 0, 1)) signals.audio = value.audio;
+  if (inRange(value.text, 0, 1)) signals.text = value.text;
+  return Object.keys(signals).length > 0 ? signals : undefined;
+}
+
+/**
+ * `value` as how a message's turn was ended, or null when it holds nothing
+ * this runtime can keep. Each field is kept only when it is valid, and left
+ * out otherwise: the probability and the signals as finite numbers 0–1, the
+ * threshold 0–`maxThreshold`, the mode, the decider (or null) and each hold's
+ * kind as one this runtime knows, the silences and `reopened` as whole numbers
+ * within `MESSAGE_INPUT_END_OF_TURN_LIMITS`, and the flags as booleans.
+ */
+export function readMessageInputEndOfTurn(value: unknown): MessageInputEndOfTurn | null {
+  if (!isRecord(value)) return null;
+  const { maxThreshold, maxSilenceMs, maxReopened } = MESSAGE_INPUT_END_OF_TURN_LIMITS;
+  const kept: MessageInputEndOfTurn = {};
+  if (inRange(value.probability, 0, 1)) kept.probability = value.probability;
+  if (inRange(value.threshold, 0, maxThreshold)) kept.threshold = value.threshold;
+  const mode = oneOf(value.mode, MESSAGE_INPUT_END_OF_TURN_MODES);
+  if (mode) kept.mode = mode;
+  if (value.decidedBy === null) kept.decidedBy = null;
+  else {
+    const decidedBy = oneOf(value.decidedBy, MESSAGE_INPUT_END_OF_TURN_DECIDERS);
+    if (decidedBy) kept.decidedBy = decidedBy;
+  }
+  if (wholeInRange(value.silenceMs, 0, maxSilenceMs)) kept.silenceMs = value.silenceMs;
+  if (typeof value.held === 'boolean') kept.held = value.held;
+  const holds = readHolds(value.holds);
+  if (holds) kept.holds = holds;
+  if (wholeInRange(value.reopened, 0, maxReopened)) kept.reopened = value.reopened;
+  if (typeof value.provisional === 'boolean') kept.provisional = value.provisional;
+  if (typeof value.speculative === 'boolean') kept.speculative = value.speculative;
+  const signals = readSignals(value.signals);
+  if (signals) kept.signals = signals;
   return Object.keys(kept).length > 0 ? kept : null;
 }
 
@@ -119,16 +309,24 @@ export function readMessageInputLanguage(value: unknown): string | null {
  * How a message was entered, when `value` says so in a way this runtime
  * knows; else null. An unknown mode, or a value that is not an object, is
  * null: the message is read as typed. A language that is not a language tag,
- * or a confidence with no number in range (`readMessageInputConfidence`), is
- * left out, and the message is still read as spoken.
+ * a confidence with no number in range (`readMessageInputConfidence`), or an
+ * end of turn with nothing valid (`readMessageInputEndOfTurn`), is left out,
+ * and the message is still read as spoken.
  */
 export function readMessageInput(value: unknown): MessageInput | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { mode, language, confidence } = value as Record<string, unknown>;
-  if (typeof mode !== 'string' || !(MESSAGE_INPUT_MODES as readonly string[]).includes(mode)) return null;
+  if (!isRecord(value)) return null;
+  const mode = oneOf(value.mode, MESSAGE_INPUT_MODES);
+  if (!mode) return null;
+  const { language, confidence, endOfTurn } = value;
   const tag = readMessageInputLanguage(language);
   const sure = readMessageInputConfidence(confidence);
-  return { mode: mode as MessageInputMode, ...(tag ? { language: tag } : {}), ...(sure ? { confidence: sure } : {}) };
+  const ended = readMessageInputEndOfTurn(endOfTurn);
+  return {
+    mode,
+    ...(tag ? { language: tag } : {}),
+    ...(sure ? { confidence: sure } : {}),
+    ...(ended ? { endOfTurn: ended } : {}),
+  };
 }
 
 /** The key under a turn's context that carries how its reply reaches the person. */
@@ -182,8 +380,8 @@ const LINE_CONTROL = /[\u0000-\u001f\u007f]/;
  * once each, in order.
  */
 export function readVoiceDirections(value: unknown): VoiceDirections | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { engine, tags, guidance } = value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
+  const { engine, tags, guidance } = value;
   const line = (s: unknown, max: number): s is string => typeof s === 'string' && s.trim().length > 0 && s.length <= max && !LINE_CONTROL.test(s);
   if (!line(engine, VOICE_DIRECTIONS_LIMITS.engineChars)) return null;
   if (!Array.isArray(tags) || tags.length === 0 || tags.length > VOICE_DIRECTIONS_LIMITS.tags) return null;
@@ -201,9 +399,9 @@ export function readVoiceDirections(value: unknown): VoiceDirections | null {
  * out and the reply is still spoken.
  */
 export function readReplyOutput(value: unknown): ReplyOutput | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { mode, voiceDirections } = value as Record<string, unknown>;
-  if (typeof mode !== 'string' || !(REPLY_OUTPUT_MODES as readonly string[]).includes(mode)) return null;
-  const directions = readVoiceDirections(voiceDirections);
-  return { mode: mode as ReplyOutputMode, ...(directions ? { voiceDirections: directions } : {}) };
+  if (!isRecord(value)) return null;
+  const mode = oneOf(value.mode, REPLY_OUTPUT_MODES);
+  if (!mode) return null;
+  const directions = readVoiceDirections(value.voiceDirections);
+  return { mode, ...(directions ? { voiceDirections: directions } : {}) };
 }
