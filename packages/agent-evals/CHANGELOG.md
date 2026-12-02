@@ -1,5 +1,13 @@
 # @ouispec/agent-evals
 
+## 0.56.0
+
+### Patch Changes
+
+- Updated dependencies [126ddbc]
+  - @ouispec/agent-core@0.56.0
+  - @ouispec/agent-worker@0.56.0
+
 ## 0.55.0
 
 ### Patch Changes
