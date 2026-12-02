@@ -72,6 +72,14 @@
  * ends with (`final-round`), so nothing the model wrote before a tool call is
  * spoken, save a holding line of the host's own while a tool runs.
  *
+ * How it is said can differ from how it is shown (protocol.ts, "Shown and
+ * spoken"): a host whose voice needs words where the reply has figures ("twenty-six
+ * seven ninety-five" for "$26,795") puts each piece's spoken form on its
+ * `agent:token` event under `speak` (`LIVE_CALL_SPEAK_KEY`), returns
+ * `{ text, speak }` from `opening` and `holdingLine`, and writes an approval's
+ * `spokenReadback`. The stream then carries both, and the call service shows
+ * `text` and says `speak`. A piece without one is said as written.
+ *
  *   POST <path>   200 text/event-stream    the turn
  *                 400 not a turn · 401 wrong credential · 404 unknown clientRef
  *                 405 not POST · 409 turn already running · 413 too large
@@ -97,11 +105,15 @@ import type { TurnEventObserver } from '../emit/tee.js';
 import { DEFAULT_KEEP_ALIVE_MS, openLiveCallEventStream, type LiveCallEventStream } from './event-stream.js';
 import {
   LIVE_CALL_GLANCE_MESSAGE,
+  LIVE_CALL_SPEAK_KEY,
   liveCallCaptureMessage,
   liveCallDeviceMessage,
   liveCallError,
   liveCallOpeningMessage,
+  readLiveCallLine,
   readLiveCallTurnRequest,
+  type LiveCallLine,
+  type LiveCallSpokenText,
   type LiveCallStreamEvents,
   type LiveCallTurnRequest,
 } from './protocol.js';
@@ -193,14 +205,16 @@ export interface LiveCallTurnOptions {
   /**
    * A greeting for an `opening` turn from the product's template, instead of
    * the model's: the turn's reply is this text, streamed and stored as the
-   * model's would be. Null, undefined or blank lets the model greet. What it
-   * throws fails the turn (`error` event); the model does not greet instead.
+   * model's would be. `{ text, speak }` shows and stores `text` and has the
+   * voice say `speak`. Null, undefined or blank lets the model greet. What it
+   * throws, or answers that is not a line, fails the turn (`error` event); the
+   * model does not greet instead.
    */
   opening?: (
     request: LiveCallTurnRequest,
     target: LiveCallTurnTarget,
     call: LiveCallTurnCallContext,
-  ) => string | null | undefined | Promise<string | null | undefined>;
+  ) => LiveCallLine | null | undefined | Promise<LiveCallLine | null | undefined>;
   /** How long the response may be silent before a `: keep-alive` comment. Default 5 s, well inside the call service's 15 s. */
   keepAliveMs?: number;
   /**
@@ -215,14 +229,18 @@ export interface LiveCallTurnOptions {
   /**
    * With `speak: 'final-round'`: a line of your own spoken once, as the
    * turn's first tool starts, so the caller does not wait in silence ("One
-   * moment while I check."). A function is given the request (its
-   * `input.language`) and the target, once per turn; null, undefined or blank
-   * says nothing. What it throws fails the turn. Not used with `all`, where the
-   * model's own words before a tool call are spoken.
+   * moment while I check."). `{ text, speak }` shows `text` and has the voice
+   * say `speak`. A function is given the request (its `input.language`) and
+   * the target, once per turn; null, undefined or blank says nothing. What it
+   * throws, or answers that is not a line, fails the turn. Not used with
+   * `all`, where the model's own words before a tool call are spoken.
    */
   holdingLine?:
-    | string
-    | ((request: LiveCallTurnRequest, target: LiveCallTurnTarget) => string | null | undefined | Promise<string | null | undefined>);
+    | LiveCallLine
+    | ((
+        request: LiveCallTurnRequest,
+        target: LiveCallTurnTarget,
+      ) => LiveCallLine | null | undefined | Promise<LiveCallLine | null | undefined>);
 }
 
 /** What of a live-call turn's reply is spoken (`LiveCallTurnOptions.speak`). */
@@ -330,8 +348,13 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
   if (options.holdingLine !== undefined && speak !== 'final-round') {
     throw new Error("[agent-sdk] holdingLine is spoken only with speak: 'final-round'; with 'all' the model's own words before a tool call are spoken");
   }
-  if (options.holdingLine !== undefined && typeof options.holdingLine !== 'string' && typeof options.holdingLine !== 'function') {
-    throw new Error('[agent-sdk] holdingLine must be a string or a function');
+  // A fixed line is read now, so a malformed one stops the route from mounting rather than failing every turn.
+  if (options.holdingLine !== undefined && typeof options.holdingLine !== 'function') {
+    try {
+      readLiveCallLine(options.holdingLine, 'holdingLine');
+    } catch {
+      throw new Error('[agent-sdk] holdingLine must be a string, { text: string, speak?: string } or a function');
+    }
   }
 
   const { runner, slots, maxBodyBytes } = host;
@@ -447,12 +470,17 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
 
       let outcome: TurnOutcome;
       try {
-        const greeting = request.kind === 'opening' && options.opening ? (await options.opening(request, target, call))?.trim() : null;
-        const holding = typeof options.holdingLine === 'function' ? await options.holdingLine(request, target) : options.holdingLine;
-        if (typeof holding === 'string' && holding.trim()) relay.holdWith(holding.trim());
+        const greeting =
+          request.kind === 'opening' && options.opening ? readLiveCallLine(await options.opening(request, target, call), 'opening’s greeting') : null;
+        const holding = readLiveCallLine(
+          typeof options.holdingLine === 'function' ? await options.holdingLine(request, target) : options.holdingLine,
+          'holdingLine',
+        );
+        if (holding) relay.holdWith(holding);
         // A caller already gone gets no greeting: the turn stops before it starts, and stores only that.
         outcome = greeting && !hangUp.signal.aborted
-          ? await runner.reply(payload, greeting, { observe: relay.observe, channel: LIVE_CALL_CHANNEL })
+          ? // The greeting is stored and shown as its text; its spoken form rides its token to the stream alone.
+            await runner.reply(payload, greeting.text, { observe: spokenAs(turnId, greeting, relay.observe), channel: LIVE_CALL_CHANNEL })
           : await runner.run(payload, { observe: relay.observe, stopSignal: hangUp.signal, channel: LIVE_CALL_CHANNEL });
       } catch (error) {
         // A turn's own failure is an outcome; this is the host's opening template, or the runtime around the turn.
@@ -576,6 +604,38 @@ const PAGE_PATH_CONTEXT_KEY = 'currentPath';
 export const LIVE_CALL_CHANNEL = 'live-call';
 
 /**
+ * The observer for a reply the host wrote itself (an opening's greeting): the
+ * runtime streams and stores its `text`, and its token reaches the stream with
+ * the line's spoken form beside it.
+ */
+function spokenAs(turnId: string, line: LiveCallSpokenText, observe: TurnEventObserver): TurnEventObserver {
+  if (line.speak === undefined) return observe;
+  return (event, data) => {
+    const own = event === AGENT_SOCKET_EVENTS.TOKEN && !!data && typeof data === 'object' && (data as { turnId?: unknown }).turnId === turnId;
+    observe(event, own ? { ...(data as Record<string, unknown>), [LIVE_CALL_SPEAK_KEY]: line.speak } : data);
+  };
+}
+
+/** A piece of the reply on its way out: what is shown, and what is said when it differs. */
+type Piece = LiveCallSpokenText;
+
+/** `a` then `b`, each stream joined on its own: a spoken form is kept once either piece has one. */
+function joinPieces(a: Piece, b: Piece): Piece {
+  const text = a.text + b.text;
+  return a.speak === undefined && b.speak === undefined ? { text } : { text, speak: (a.speak ?? a.text) + (b.speak ?? b.text) };
+}
+
+/** `piece` with `f` applied to what is shown and to what is said. */
+function mapPiece(piece: Piece, f: (words: string) => string): Piece {
+  return piece.speak === undefined ? { text: f(piece.text) } : { text: f(piece.text), speak: f(piece.speak) };
+}
+
+/** Whether `piece` neither shows nor says anything. */
+function isBlank(piece: Piece): boolean {
+  return !piece.text.trim() && !(piece.speak ?? '').trim();
+}
+
+/**
  * The turn's events, as the response carries them: its text as `text`, an
  * approval's readback as `readback`, and how it ended, for `done`.
  *
@@ -584,36 +644,42 @@ export const LIVE_CALL_CHANNEL = 'live-call';
  * when the round is final; the host's holding line, if any, is sent once as
  * the turn's first tool starts, in place of what the model said before it.
  *
+ * A token's spoken form (`speak`, `LIVE_CALL_SPEAK_KEY`) goes with it, on the
+ * same `text` event: a held round keeps both, joined each on its own, so the
+ * round is sent as one piece shown and said alike.
+ *
  * The readback is sent when the turn has ended, after every piece of its
- * text: it is spoken after what the model said before the call. It is the
- * preview's `spokenReadback` when the host wrote one, else its `readback`. It
- * is sent only when the turn read it back (its readback pieces, which are not
- * sent as `text`). A turn that was stopped instead withdrew its approval, so
- * its readback is never sent.
+ * text: it is spoken after what the model said before the call. Its `text` is
+ * the preview's `readback`, as shown; its `speak` the host's `spokenReadback`,
+ * when it wrote one that differs. It is sent only when the turn read it back
+ * (its readback pieces, which are not sent as `text`). A turn that was stopped
+ * instead withdrew its approval, so its readback is never sent.
  */
 function relayTurn(
   turnId: string,
   stream: LiveCallEventStream,
   speak: LiveCallSpeech,
-): { observe: TurnEventObserver; holdWith(line: string): void; ended(): { stopReason?: string } | null } {
+): { observe: TurnEventObserver; holdWith(line: Piece): void; ended(): { stopReason?: string } | null } {
   let ended: { stopReason?: string } | null = null;
   let readback: LiveCallStreamEvents['readback'] | null = null;
   /** The holding line, until it is said: once a turn. */
-  let holdingLine: string | null = null;
+  let holdingLine: Piece | null = null;
   /** Whether any text has been sent: what follows is set off from it. */
   let sent = false;
   /** With `final-round`: the text of the round being written, until it ends. */
-  let held: { step: number; text: string } | null = null;
+  let held: { step: number; piece: Piece } | null = null;
   /** Whether the turn read its approval back: only then is the person's next utterance the answer to it. */
   let readBack = false;
-  const send = (text: string) => {
-    // Nothing is spoken before the reply's first words: a reply that is only whitespace (a glance with
+  const send = (given: Piece) => {
+    // Nothing is shown or spoken before the reply's first words: a reply that is only whitespace (a glance with
     // nothing worth a remark) sends no text at all.
-    const piece = sent ? text : text.trimStart();
-    if (!piece) return;
-    stream.send('text', { text: piece });
+    const piece = sent ? given : mapPiece(given, (words) => words.trimStart());
+    if (!piece.text && !piece.speak) return;
+    stream.send('text', piece);
     sent = true;
   };
+  /** Set off from what was already sent, by a paragraph. */
+  const setOff = (piece: Piece) => (sent ? mapPiece(piece, (words) => `\n\n${words.trimStart()}`) : mapPiece(piece, (words) => words.trimStart()));
   const ofTurn = (data: unknown): data is Record<string, unknown> =>
     !!data && typeof data === 'object' && (data as { turnId?: unknown }).turnId === turnId;
   return {
@@ -625,46 +691,50 @@ function relayTurn(
       switch (event) {
         case AGENT_SOCKET_EVENTS.TOKEN: {
           const text = data.text;
-          if (typeof text !== 'string' || !text) return;
+          const spoken = data[LIVE_CALL_SPEAK_KEY];
+          if (typeof text !== 'string') return;
+          const piece: Piece = typeof spoken === 'string' ? { text, speak: spoken } : { text };
+          if (!piece.text && !piece.speak) return;
           // The readback goes as its own event, after the turn: never said twice.
           if (data.readback === true) {
             readBack = true;
             return;
           }
           if (speak === 'all') {
-            send(text);
+            send(piece);
             return;
           }
           const step = typeof data.step === 'number' ? data.step : (held?.step ?? 0);
           // A round that never announced its end is not the one being written now: it is not spoken.
           if (held && held.step !== step) held = null;
-          held = { step, text: (held?.text ?? '') + text };
+          held = { step, piece: held ? joinPieces(held.piece, piece) : piece };
           return;
         }
         case AGENT_SOCKET_EVENTS.ROUND_END: {
           if (speak === 'all') return;
-          const round = held && held.step === data.step ? held.text : '';
+          const round = held && held.step === data.step ? held.piece : null;
           held = null;
-          if (data.final !== true) return;
+          if (data.final !== true || !round || isBlank(round)) return;
           // The round the turn ends with; what was said before it (a holding line) is set off from it.
-          const text = sent ? `\n\n${round.trimStart()}` : round.trimStart();
-          if (round.trim()) send(text);
+          send(setOff(round));
           return;
         }
         case AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED: {
           // A tool that asks the person something (a choice) is the turn's end, not a wait.
           const name = data.name;
           if (holdingLine && !(typeof name === 'string' && (USER_INPUT_TOOLS as readonly string[]).includes(name))) {
-            send(sent ? `\n\n${holdingLine}` : holdingLine);
+            send(setOff(holdingLine));
             holdingLine = null;
           }
           return;
         }
         case AGENT_SOCKET_EVENTS.APPROVAL_REQUIRED: {
           const approval = data as unknown as ApprovalRequiredEvent;
+          const spokenReadback = approval.preview.spokenReadback;
           readback = {
             approvalId: approval.approvalId,
-            text: approval.preview.spokenReadback ?? approval.preview.readback,
+            text: approval.preview.readback,
+            ...(typeof spokenReadback === 'string' && spokenReadback !== approval.preview.readback ? { speak: spokenReadback } : {}),
             expiresAt: new Date(approval.expiresAt).toISOString(),
           };
           return;

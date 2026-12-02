@@ -1,5 +1,16 @@
 # @ouispec/agent-worker
 
+## 0.55.0
+
+### Minor Changes
+
+- A live call's reply can be shown one way and said another. Each `text` event may carry `speak` beside `text`: `text` is what people read (captions, transcript), `speak` what the voice says in its place ("It's priced at twenty-six seven ninety-five." beside "It's priced at $26,795."). Each stream is the concatenation of its own pieces, and a piece without `speak` is said as written, so a host that writes no spoken forms streams exactly as before.
+
+  - A host adds a piece's spoken form as `speak` (`LIVE_CALL_SPEAK_KEY`) on the `agent:token` events its runner's `observe` passes on; only the live call's stream carries it, and the room and the store keep `text`.
+  - `opening` and `holdingLine` may answer `{ text, speak? }` (`LiveCallLine`); `readLiveCallLine` reads one as the handler does.
+  - With `speak: 'final-round'`, a held round keeps both forms and is sent as one piece.
+  - The `readback` event's `text` is now the preview's `readback`, as shown, and its `speak` the host's `spokenReadback` when it wrote one that differs. A call service that does not read `speak` would now say the shown readback: update the call service first.
+
 ## 0.54.1
 
 ### Patch Changes

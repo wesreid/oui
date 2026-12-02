@@ -12,6 +12,7 @@ import {
   LIVE_CALL_TYPED_INPUT_MODE,
   liveCallError,
   liveCallOpeningMessage,
+  readLiveCallLine,
   readLiveCallTurnRequest,
   type LiveCallRequestReading,
 } from '../live-call/protocol.js';
@@ -244,6 +245,34 @@ describe('the person’s page on a call turn (client.ui)', () => {
     ];
     for (const [client, error] of cases) {
       expect(refusal(readLiveCallTurnRequest({ ...SPOKEN, client }))).toMatch(error);
+    }
+  });
+});
+
+describe('a line of the host’s own, shown one way and said another', () => {
+  it('is its words, trimmed, when it is a string; nothing when blank or absent', () => {
+    expect(readLiveCallLine('  One moment while I check.  ', 'holdingLine')).toEqual({ text: 'One moment while I check.' });
+    for (const nothing of [null, undefined, '', '   ']) expect(readLiveCallLine(nothing, 'holdingLine')).toBeNull();
+  });
+
+  it('keeps a spoken form only where it says something other than the text', () => {
+    expect(readLiveCallLine({ text: ' It is $26,795. ', speak: ' It is twenty-six seven ninety-five. ' }, 'opening')).toEqual({
+      text: 'It is $26,795.',
+      speak: 'It is twenty-six seven ninety-five.',
+    });
+    expect(readLiveCallLine({ text: 'Hello.', speak: ' Hello. ' }, 'opening')).toEqual({ text: 'Hello.' });
+    expect(readLiveCallLine({ text: 'Hello.' }, 'opening')).toEqual({ text: 'Hello.' });
+    // Said and not shown, or shown and not said.
+    expect(readLiveCallLine({ text: '', speak: '[warmly] Hello.' }, 'opening')).toEqual({ text: '', speak: '[warmly] Hello.' });
+    expect(readLiveCallLine({ text: 'A1234', speak: '' }, 'opening')).toEqual({ text: 'A1234', speak: '' });
+    expect(readLiveCallLine({ text: ' ', speak: ' ' }, 'opening')).toBeNull();
+  });
+
+  it('refuses anything else, naming what it is', () => {
+    for (const bad of [7, true, ['Hello.'], { speak: 'Hello.' }, { text: 7 }, { text: 'Hello.', speak: 7 }]) {
+      expect(() => readLiveCallLine(bad, 'the opening’s greeting')).toThrow(
+        /the opening’s greeting must be a string or \{ text: string, speak\?: string \}/,
+      );
     }
   });
 });
