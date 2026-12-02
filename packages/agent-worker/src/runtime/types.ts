@@ -208,6 +208,20 @@ export interface AgentRuntimeConfig<TDb = IntegratorDb> {
   model: LanguageModel;
 
   /**
+   * The model for one turn, chosen from who the turn is for. Use it when the
+   * model call must carry the person's own credentials (their `userToken` on a
+   * gateway that checks and records the caller), so the call is authorized and
+   * logged as them and not as the worker's own identity. It runs once at the
+   * start of every turn, and the turn's model calls all use what it returns.
+   *
+   * `model` stays required: it names the model in logs and in `recordTurnStart`,
+   * and it is the model of every turn when there is no factory. A factory that
+   * throws or rejects fails that turn, reported like any other turn failure; the
+   * worker never falls back to `model`, which would call as the wrong identity.
+   */
+  modelFactory?: (turn: { userId: string; accountId: string; turnId: string; userToken?: string }) => LanguageModel | Promise<LanguageModel>;
+
+  /**
    * Provider options that mark a prompt-cache breakpoint (see
    * PROMPT_CACHE_BREAKPOINTS). Omit for a provider that caches on its own.
    */

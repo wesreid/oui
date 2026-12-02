@@ -120,6 +120,9 @@ export async function noteTurn(options: {
   history?: TurnHistoryMessage[];
   stop?: { fire: (hear: (record: TurnStopRecord) => void) => void };
   turnId?: string;
+  /** Who the turn is for, and the token the host forwarded for them. */
+  userId?: string;
+  userToken?: string;
   context?: Record<string, unknown>;
   content?: string;
   config?: Partial<AgentRuntimeConfig<object>>;
@@ -160,8 +163,9 @@ export async function noteTurn(options: {
   const payload: AgentTurnPayload = {
     turnId,
     conversationId: 'conv-1',
-    userId: 'user-1',
+    userId: options.userId ?? 'user-1',
     accountId: 'account-1',
+    ...(options.userToken ? { userToken: options.userToken } : {}),
     socketRoom: 'conversation:conv-1',
     content,
     context: options.context ?? { currentPath: '/music/generate', timeZone: 'Europe/Paris' },
