@@ -45,6 +45,7 @@ import {
   type LiveCallTurnRequest,
 } from '../live-call/protocol.js';
 import { LOOK_WHEN } from '../prompt/vision.js';
+import { spokenInputText } from '../prompt/spoken-input.js';
 import { CAPTURE_RESUME_WHEN, captureWhen } from '../prompt/capture.js';
 import { offeredTools } from '../prompt/step-tools.js';
 import { CAPTURE_TOOLS } from '../capture/capture-tools.js';
@@ -537,6 +538,90 @@ describe('a spoken message on a live call', () => {
       // Never a number, and never the cached prefix.
       expect(doubtedContext).not.toMatch(/0\.31|0\.74|-1\.18/);
       expect(textsOf(m.requests[0])[0]).toBe(SYSTEM_PROMPT);
+    } finally {
+      await call.close();
+    }
+  }, 30_000);
+
+  it('passes on how the call service ended each turn: the product resolves and stores it, the turn’s context carries it, and the model is told nothing of it', async () => {
+    const m = scriptedModel([{ text: 'Yes, the blue one is on the lot today.' }, { text: 'Perfecto, te la reservo para el sábado.' }]);
+    const contexts: Array<Record<string, unknown> | null> = [];
+    const call = await startCallProduct({
+      model: m.model,
+      runtime: {
+        beforeTurn: (payload, info) => {
+          contexts.push(info.context);
+          return payload;
+        },
+      },
+    });
+    try {
+      // As a call service sends a turn it took on confidence after the caller's "uh" held it…
+      const heldOnFiller = {
+        probability: 0.91,
+        threshold: 0.7,
+        mode: 'adaptive',
+        decidedBy: 'confidence',
+        silenceMs: 340,
+        held: true,
+        holds: [{ kind: 'filler', silenceMs: 1850 }],
+        reopened: 0,
+        provisional: false,
+        speculative: false,
+        signals: { audio: 0.88, text: 0.93 },
+      };
+      const english = turnRequest(call, {
+        text: 'I’m interested in, uh, the blue one. Is it still available?',
+        input: { mode: 'voice', language: 'en', endOfTurn: heldOnFiller },
+      });
+      const first = await streamOf(await post(call.url, english));
+      expect(first.text()).toBe('Yes, the blue one is on the lot today.');
+      expect(first.events.at(-1)).toEqual({ event: 'done', data: { stopReason: 'complete' } });
+      // …and a Spanish one taken at the longer wait after "Déjame pensar", reopened once, with a field it does not know.
+      const afterWaitRequest = {
+        probability: 0.64,
+        threshold: 0.8,
+        mode: 'adaptive',
+        decidedBy: 'extended_wait',
+        silenceMs: 8000,
+        held: true,
+        holds: [
+          { kind: 'wait_request', silenceMs: 2600 },
+          { kind: 'open_ending', silenceMs: 900 },
+        ],
+        reopened: 1,
+        provisional: false,
+        speculative: false,
+        signals: { text: 0.71 },
+      };
+      const spanish = turnRequest(call, {
+        text: 'Déjame pensar… sí, la azul, para el sábado.',
+        input: { mode: 'voice', language: 'es', endOfTurn: { ...afterWaitRequest, transcript: 'Déjame pensar' } },
+      });
+      const second = await streamOf(await post(call.url, spanish));
+      expect(second.text()).toBe('Perfecto, te la reservo para el sábado.');
+
+      // What the product resolved: the whole input, end of turn and all, to store with the message; an unknown field read past.
+      expect(call.resolved).toEqual([
+        expect.objectContaining({ turnId: english.turnId, input: { mode: 'voice', language: 'en', endOfTurn: heldOnFiller } }),
+        expect.objectContaining({ turnId: spanish.turnId, input: { mode: 'voice', language: 'es', endOfTurn: afterWaitRequest } }),
+      ]);
+      // The turn's context carries it, as the runtime's hooks see it.
+      expect(contexts.map((c) => c?.input)).toEqual([
+        { mode: 'voice', language: 'en', endOfTurn: heldOnFiller },
+        { mode: 'voice', language: 'es', endOfTurn: afterWaitRequest },
+      ]);
+      // What the model was told: the spoken-input line exactly as for a turn with no end of turn, and nothing of the decision.
+      for (const [request, language] of [
+        [m.requests[0], 'en'],
+        [m.requests[1], 'es'],
+      ] as const) {
+        const said = textsOf(request);
+        expect(turnContextOf(said)).toContain(spokenInputText({ mode: 'voice', language }));
+        expect(said.join('\n')).not.toMatch(/endOfTurn|decidedBy|extended_wait|wait_request|open_ending|filler|threshold|provisional|speculative/);
+        expect(said.join('\n')).not.toMatch(/0\.91|0\.88|0\.93|1850|0\.64|2600/);
+        expect(said[0]).toBe(SYSTEM_PROMPT);
+      }
     } finally {
       await call.close();
     }
