@@ -13,22 +13,19 @@ pnpm version-packages     # bumps the versions, writes each CHANGELOG.md entry, 
 
 Commit the result. CI fails a pull request that leaves a changeset unapplied, changes a package's shipped source without a new version, moves a version backwards, or leaves a released package depending on an older release of another workspace package than the current one (`pnpm release:check`), checks every tarball's contents (`pnpm packs:check`), and installs the packed tarballs into an empty directory and uses them as an outside product would (`pnpm smoke`). So `main` always holds exactly the versions the next release publishes.
 
-## 2. On main: tag the release
+## 2. On main: the merge releases
 
-```sh
-git tag v2026.10.02 origin/main     # vYYYY.MM.DD; a second release that day is vYYYY.MM.DD.2
-git push origin v2026.10.02
-```
+Merging the pull request is the release. On every push to `main`, [`release.yml`](.github/workflows/release.yml) first lists the packages whose version isn't on npm yet (`scripts/unpublished.mjs`). When there are none, it stops there. Otherwise it:
 
-The tag names when, not what. [`release.yml`](.github/workflows/release.yml) then:
-
-1. refuses a tag that isn't on a commit of `main`;
-2. runs the whole build, the tests, the package check and the release check on the tagged commit;
+1. refuses a commit that isn't on `main`;
+2. runs the whole build, the tests, the package check and the release check on that commit;
 3. publishes every package whose version isn't on npm yet (`changeset publish`), with provenance, using the repository secret `OUISPEC_SCOPE_TOKEN` in the `npm-publish` environment;
 4. pushes a tag per published version (`<name>@<version>`) and opens a GitHub release with its changelog entry;
 5. proves the release: a job with no secrets installs the published versions from registry.npmjs.org into an empty directory and runs the consumer smoke test there (`scripts/consumer-smoke`: every entry point, the contract, the generator's command, and a whole agent turn on a fixture product).
 
-A version already on npm is skipped, so tagging again after a partial failure publishes only what is missing.
+A version already on npm is skipped, so a release that failed part way is retried by running the workflow again on `main` (Actions → Release → Run workflow), or by pushing a `v*` tag on a commit of `main` (`vYYYY.MM.DD`, then `vYYYY.MM.DD.2` and so on that day); either publishes only what is missing.
+
+Releases run one at a time. When several merges land while a release is running, only the newest waits behind it, so a version that a later merge already replaced is not published on its own: its changes ship in the later version.
 
 ## The token
 
