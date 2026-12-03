@@ -1,14 +1,18 @@
 name: Release
 
-# A `v*` tag on a commit of `main` publishes, to npm with provenance, every
-# package whose version in that commit is not on npm yet. Versions and
-# changelogs were decided in the pull requests that led to it (RELEASING.md),
-# so the tag only says when.
+# Every push to `main` publishes, to npm with provenance, every package whose
+# version in that commit is not on npm yet. Versions and changelogs were
+# decided in the pull requests that led to it (RELEASING.md), so a merge that
+# bumps a version releases it, and a merge that bumps none releases nothing.
+# A `v*` tag on a commit of `main`, or a manual run, does the same for that
+# commit: it retries a release that failed part way.
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,19 +22,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Versions not on npm yet
+    runs-on: ubuntu-latest
+    outputs:
+      unpublished: ${{ steps.unpublished.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: unpublished
+        run: |
+          list=$(node scripts/unpublished.mjs)
+          if [ -z "$list" ]; then
+            echo "every package's version is already on npm: nothing to release"
+          else
+            printf 'to publish:\n%s\n' "$list"
+          fi
+          { echo 'list<<EOF'; echo "$list"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+
   verify:
-    name: Verify the tagged commit
+    name: Verify the commit
+    needs: plan
+    if: needs.plan.outputs.unpublished != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: The tag is on main
+      - name: The commit is on main
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not a commit of main: releases are tagged on main only"
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not a commit of main: releases are made from main only"
             exit 1
           fi
 
