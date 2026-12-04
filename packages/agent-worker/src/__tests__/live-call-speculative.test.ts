@@ -1,5 +1,5 @@
 /**
- * A live call's speculative turns (ADR-0352 §3.8), through the real runtime:
+ * A live call's speculative turns, through the real runtime:
  * the call service's HTTP requests to the mounted live-call handler, the
  * runtime a host creates (`createAgentTurnRunner`), the real orchestrator and
  * `ai` loop, and a model scripted through the real `@ai-sdk/openai` package.

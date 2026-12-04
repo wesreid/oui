@@ -1,6 +1,6 @@
 /**
- * A turn started before it was taken: a live call's speculative turn
- * (ADR-0352 §3.8), sent when the call service thought the person had finished,
+ * A turn started before it was taken: a live call's speculative turn,
+ * sent when the call service thought the person had finished,
  * before it was sure.
  *
  * The model runs at once, so the reply is ready the moment the turn is taken.

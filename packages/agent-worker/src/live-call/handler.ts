@@ -80,7 +80,7 @@
  * `spokenReadback`. The stream then carries both, and the call service shows
  * `text` and says `speak`. A piece without one is said as written.
  *
- * A host can take turns early (`speculativeTurns`, ADR-0352 §3.8): the call
+ * A host can take turns early (`speculativeTurns`): the call
  * service then sends a turn as soon as it thinks the person has finished
  * (`input.endOfTurn.speculative`), and the model starts at once. Until the call
  * service says it took the turn (`turn_taken`), the turn's room events, its
@@ -294,7 +294,7 @@ export interface LiveCallTurnOptions {
         target: LiveCallTurnTarget,
       ) => LiveCallLine | null | undefined | Promise<LiveCallLine | null | undefined>);
   /**
-   * Take turns before the call service has taken them (ADR-0352 §3.8). Declare
+   * Take turns before the call service has taken them. Declare
    * `acceptsSpeculativeTurns` on your brain endpoint once this is on: the call
    * service then sends a turn early, with `input.endOfTurn.speculative: true`,
    * and the model starts at once. Until the call service's `turn_taken` notice
