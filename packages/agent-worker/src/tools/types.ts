@@ -45,6 +45,17 @@ export interface RegisteredTool {
   effect?: ToolEffect;
   /** The call removes or replaces something the person made. */
   destructive?: boolean;
+  /**
+   * The call changes nothing and reaches nobody: it only reads (an inventory
+   * search, a price lookup). Such a tool runs in a live call's speculative
+   * turn before the turn is taken, and only such a tool is prefetched in one
+   * (`isReadOnlyTool`); any other waits until the turn is taken. Unset, a tool
+   * is read-only when its declared `effect` only reads (`view`, `selection`,
+   * `navigate`, `open`), as a generated API tool's `GET` is. `false` says it is
+   * not, whatever its effect. A UI action is never read-only here: it reaches
+   * the person's page through the conversation's room.
+   */
+  readOnly?: boolean;
   description: string;
   inputSchema: Record<string, unknown>;
   /**

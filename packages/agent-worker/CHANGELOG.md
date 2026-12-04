@@ -1,5 +1,16 @@
 # @ouispec/agent-worker
 
+## 0.59.0
+
+### Minor Changes
+
+- A live call's speculative turns, and tool calls made before the model's first step.
+
+  - **Speculative turns.** `createLiveCallTurnHandler({ speculativeTurns: true, discardTurn })` runs a turn the call service starts early (`input.endOfTurn.speculative`) at once. Until the call service's `{ kind: "turn_taken", sessionId, clientRef, turnId }` notice (answered `204`, for an unknown turn too), the turn's room events, stored messages, records and `onTurnEnd` are held in order, and a call to a tool that is not read-only waits. Taken, the held events are sent in order and the rest live. Cancelled (its connection closed first, a later `supersedes` named it, or `speculativeHoldMs` passed), the model and any waiting call are stopped and what was held is dropped; `discardTurn` is called once to remove what `resolveTurn` stored. The SSE stream is never held. Declare `acceptsSpeculativeTurns` on the brain endpoint only with the mode on.
+  - **`prefetchToolCalls(turn)`**, on the runtime config and on the live-call handler: `[{ name, input }]` run at turn start, side by side, through the normal tool path (validation, quota, `toolPolicy`, the guards), recorded and stored as the turn's first assistant tool call and tool results before the model's first step, so it answers in one round. A call that would need approval is dropped; in a speculative turn only read-only tools are prefetched.
+  - **`readOnly`** on a registered tool, and `isReadOnlyTool`: unset, a tool is read-only when its effect only reads.
+  - New exports: `isReadOnlyTool`, `readPrefetchCalls`, `MAX_PREFETCH_CALLS`, `createSpeculativeTurn`, `DEFAULT_SPECULATIVE_HOLD_MS`, `readLiveCallTurnTaken`, `isLiveCallTurnTaken`, `LIVE_CALL_TURN_TAKEN_KIND` and their types.
+
 ## 0.58.0
 
 ### Minor Changes

@@ -23,10 +23,13 @@
  * speculative?, signals? }`), and `{ mode: 'text' }` for what they typed
  * during the call. `endOfTurn` is the record of that decision, for the host
  * to store with the message: the model is told nothing of it. This worker
- * declares neither `acceptsProvisionalTurns` nor `acceptsSpeculativeTurns`,
- * so the call service sends it only turns it has taken: never a provisional
- * one (which may be answered with `stopReason: "waiting"`) or a speculative
- * one (which may be cancelled before it is taken). `output` is
+ * never declares `acceptsProvisionalTurns`, so it is never sent a provisional
+ * turn (which may be answered with `stopReason: "waiting"`). A host that turns
+ * on `speculativeTurns` declares `acceptsSpeculativeTurns`, and is then sent a
+ * turn early (`endOfTurn.speculative: true`), before the call service has
+ * taken it, followed by a `turn_taken` notice when it takes it (below), or by
+ * a closed connection and the turn's id in a later request's `supersedes` when
+ * the person spoke on instead. `output` is
  * `{ mode: 'voice', voiceDirections? }` when a voice reads the reply out, with
  * the tags that voice can be directed with. `disclosureLine`, on an `opening`
  * turn, is what the call service has just said to the person before the
@@ -104,6 +107,15 @@
  *   event: error      data: { "code": "…", "message": "…" }                         the turn failed
  *
  * with `: keep-alive` comments while nothing else is sent.
+ *
+ * **Taken.** To a brain that takes speculative turns, the call service says
+ * when it takes one, the moment it does, on the same route with the same
+ * credential:
+ *
+ *   { "kind": "turn_taken", "sessionId", "clientRef", "turnId" }
+ *
+ * answered `204` with no body, for a turn this worker holds and for one it
+ * does not know (finished, superseded or never seen) alike.
  *
  * **Shown and spoken.** `text` is the reply as people read it: the call's
  * captions, its transcript and every copy a person sees. `speak`, when a
@@ -406,6 +418,38 @@ export function liveCallDeviceMessage(update: string): string {
  * the product's own chat.
  */
 export const LIVE_CALL_TYPED_INPUT_MODE = 'text';
+
+/** The `kind` of the call service's notice that it took a speculative turn. */
+export const LIVE_CALL_TURN_TAKEN_KIND = 'turn_taken';
+
+/** The call service took a speculative turn (`kind: "turn_taken"`). */
+export interface LiveCallTurnTakenNotice {
+  sessionId: string;
+  clientRef: string;
+  /** The speculative turn it took. */
+  turnId: string;
+}
+
+/** Whether a request body is a `turn_taken` notice rather than a turn. */
+export function isLiveCallTurnTaken(body: unknown): boolean {
+  return !!body && typeof body === 'object' && !Array.isArray(body) && (body as { kind?: unknown }).kind === LIVE_CALL_TURN_TAKEN_KIND;
+}
+
+/** Reads a `turn_taken` notice's body. Every refusal names the field. */
+export function readLiveCallTurnTaken(body: unknown): { ok: true; notice: LiveCallTurnTakenNotice } | { ok: false; error: string } {
+  if (!isLiveCallTurnTaken(body)) return { ok: false, error: `kind must be ${LIVE_CALL_TURN_TAKEN_KIND}` };
+  const b = body as Record<string, unknown>;
+  for (const field of ['sessionId', 'turnId'] as const) {
+    if (typeof b[field] !== 'string' || !ID.test(b[field] as string)) {
+      return { ok: false, error: `${field} must be an id of 1–${LIVE_CALL_LIMITS.idChars} letters, digits, '.', '_', ':' or '-'` };
+    }
+  }
+  const clientRef = b.clientRef;
+  if (typeof clientRef !== 'string' || !clientRef.trim() || clientRef.length > LIVE_CALL_LIMITS.clientRefChars || CONTROL.test(clientRef)) {
+    return { ok: false, error: `clientRef must be a string of 1–${LIVE_CALL_LIMITS.clientRefChars} characters with no control characters` };
+  }
+  return { ok: true, notice: { sessionId: b.sessionId as string, clientRef, turnId: b.turnId as string } };
+}
 
 /** Limits on a request. */
 export const LIVE_CALL_LIMITS = {

@@ -31,6 +31,7 @@ import type { RealtimeEmitAdapter } from '../emit/types.js';
 import type { RealtimeApiKey } from '../realtime/api-key.js';
 import type { TurnContextPlacement } from '../step-messages.js';
 import type { KnowledgePlacement } from '../ui/knowledge.js';
+import type { PrefetchToolCalls } from '../tools/prefetch.js';
 
 /**
  * Database handle — opaque to the SDK. The integrator's callbacks receive
@@ -412,6 +413,25 @@ export interface AgentRuntimeConfig<TDb = IntegratorDb> {
      */
     validateBeforeApproval?: ValidateBeforeApproval;
   };
+
+  /**
+   * Tool calls to make at the start of a turn, before the model's first step
+   * (tools/prefetch.ts): for a question that always needs the same lookup
+   * first, so the model answers in one round instead of asking for the lookup
+   * and answering in a second. Called once per turn with the turn's text, its
+   * input, context and ids, beside reading the history; the calls it returns
+   * (`{ name, input }`, at most `MAX_PREFETCH_CALLS`) run at once, side by
+   * side, through the same path as a model's calls (validation, quota,
+   * `toolPolicy`, the guards). A call that would need approval is dropped, and
+   * the model may still make it. The calls and their results are the turn's
+   * first assistant tool call and tool results, given to the model before its
+   * first step and stored with the turn; a call that failed is stored as
+   * failed. In a live call's speculative turn only read-only tools
+   * (`isReadOnlyTool`) are prefetched. What the hook throws prefetches
+   * nothing. The live-call handler's own `prefetchToolCalls` takes its place
+   * on a live call.
+   */
+  prefetchToolCalls?: PrefetchToolCalls;
 
   /**
    * Called with every turn before it runs, on every channel (`info.channel`:

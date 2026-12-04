@@ -19,6 +19,8 @@ import type { ResumedTurn } from './resume/resumed-calls.js';
 import type { TurnContextPlacement } from './step-messages.js';
 import type { StateDigestSetting } from './ui/state-digest.js';
 import type { KnowledgePlacement } from './ui/knowledge.js';
+import type { PrefetchToolCall } from './tools/prefetch.js';
+import type { SpeculativeTurn } from './runtime/speculative.js';
 
 /**
  * Configuration for the agent worker.
@@ -335,6 +337,21 @@ export interface AgentTurnInput {
    * payload's `channel`.
    */
   approvalChannel?: ApprovalChannel;
+  /**
+   * The calls the host asked for at turn start (`prefetchToolCalls`), or the
+   * promise of them: each is run through the same path as a model's call, and
+   * recorded as the turn's first assistant tool call and its results, before
+   * the model's first step (tools/prefetch.ts). The turn runner sets it.
+   */
+  prefetch?: ReadonlyArray<PrefetchToolCall> | Promise<ReadonlyArray<PrefetchToolCall>>;
+  /**
+   * Set on a live call's speculative turn, started before it was taken
+   * (runtime/speculative.ts): a call to a tool that is not read-only
+   * (`isReadOnlyTool`) waits until the turn is taken, and never runs if it is
+   * cancelled. The turn runner holds the turn's room events and stores with
+   * the same gate.
+   */
+  speculative?: Pick<SpeculativeTurn, 'state' | 'whenTaken'>;
 }
 
 /**

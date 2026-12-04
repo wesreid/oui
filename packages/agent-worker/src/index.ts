@@ -15,6 +15,14 @@ export type { RealtimeEmitAdapter } from './emit/types.js';
 export { filterEmitAdapter } from './emit/filter.js';
 export type { TurnEventFilter } from './emit/filter.js';
 export type { ToolRegistry, RegisteredTool, ToolExecutionResult, ToolExecutionContext, ToolCallApproval } from './tools/types.js';
+// Tools free of side effects: what a speculative turn runs before it is taken, and prefetches (`RegisteredTool.readOnly`).
+export { isReadOnlyTool } from './tools/read-only.js';
+// Tool calls the host makes at a turn's start, so the model answers in one round (`prefetchToolCalls`).
+export { readPrefetchCalls, MAX_PREFETCH_CALLS } from './tools/prefetch.js';
+export type { PrefetchToolCall, PrefetchToolCalls, PrefetchTurn } from './tools/prefetch.js';
+// A turn started before it was taken (a live call's speculative turn): its gate.
+export { createSpeculativeTurn } from './runtime/speculative.js';
+export type { SpeculativeTurn, SpeculativeTurnState } from './runtime/speculative.js';
 export { createToolRegistry } from './tools/types.js';
 // Answerless tools the model writes after its reply instead of calling (`RegisteredTool.trailer`).
 export {
@@ -239,9 +247,14 @@ export {
   LIVE_CALL_CHANNEL,
   LIVE_CALL_APPROVAL_CHANNELS,
   LIVE_CALL_MAX_BODY_BYTES,
+  DEFAULT_SPECULATIVE_HOLD_MS,
 } from './live-call/handler.js';
 export type {
   LiveCallSpeech,
+  LiveCallSpeculativeTurns,
+  LiveCallDiscardedTurn,
+  LiveCallDiscardReason,
+  LiveCallPrefetchTurn,
   LiveCallApprovalChannel,
   LiveCallTurnHandler,
   LiveCallTurnHandlerConfig,
@@ -264,8 +277,12 @@ export {
   LIVE_CALL_ERROR_MESSAGES,
   LIVE_CALL_SPEAK_KEY,
   readLiveCallLine,
+  readLiveCallTurnTaken,
+  isLiveCallTurnTaken,
+  LIVE_CALL_TURN_TAKEN_KIND,
 } from './live-call/protocol.js';
 export type {
+  LiveCallTurnTakenNotice,
   LiveCallTurnKind,
   LiveCallTurnRequest,
   LiveCallStreamEvents,

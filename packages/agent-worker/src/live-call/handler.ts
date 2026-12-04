@@ -80,7 +80,23 @@
  * `spokenReadback`. The stream then carries both, and the call service shows
  * `text` and says `speak`. A piece without one is said as written.
  *
+ * A host can take turns early (`speculativeTurns`): the call
+ * service then sends a turn as soon as it thinks the person has finished
+ * (`input.endOfTurn.speculative`), and the model starts at once. Until the call
+ * service says it took the turn (`turn_taken`), the turn's room events, its
+ * stored messages and the host's records of it are held, and only read-only
+ * tools run (runtime/speculative.ts); the stream back to the call service is
+ * not held, since it holds what it speaks itself. Taken, all of it goes out
+ * in order. Cancelled (its connection closed first, or a later request names
+ * it in `supersedes`), it is dropped, and the host's `discardTurn` removes
+ * what `resolveTurn` stored for it.
+ *
+ * The host can name tool calls to make at a turn's start (`prefetchToolCalls`,
+ * tools/prefetch.ts), so a lookup every such question needs is made before the
+ * model's first step and the reply comes in one round.
+ *
  *   POST <path>   200 text/event-stream    the turn
+ *                 204 a `turn_taken` notice, whatever turn it names
  *                 400 not a turn · 401 wrong credential · 404 unknown clientRef
  *                 405 not POST · 409 turn already running · 413 too large
  *                 415 not JSON · 500 the host's resolver failed · 503 at capacity or closing
@@ -117,6 +133,9 @@ import {
   type LiveCallStreamEvents,
   type LiveCallTurnRequest,
 } from './protocol.js';
+import { createSpeculativeTurn, type SpeculativeTurn } from '../runtime/speculative.js';
+import type { PrefetchToolCalls, PrefetchTurn } from '../tools/prefetch.js';
+import { isLiveCallTurnTaken, readLiveCallTurnTaken, type LiveCallTurnKind, type LiveCallTurnTakenNotice } from './protocol.js';
 import { visionFacts } from '../prompt/vision.js';
 import { captureFacts, type TurnCapture } from '../prompt/capture.js';
 import { handoffFacts, type TurnHandoff } from '../prompt/handoff.js';
@@ -175,6 +194,39 @@ export type LiveCallApprovalChannel = (typeof LIVE_CALL_APPROVAL_CHANNELS)[numbe
 export interface LiveCallTurnCallContext {
   /** Aborts when the call service closes the connection: the person spoke again. */
   signal: AbortSignal;
+  /**
+   * The turn is speculative and not yet taken (`speculativeTurns`): what
+   * `resolveTurn` stores for it is removed by `discardTurn` if it is cancelled.
+   * Leave a waiting readback undecided on such a turn, or undo the decision in
+   * `discardTurn`: the person may not have finished speaking.
+   */
+  speculative: boolean;
+}
+
+/** Why a speculative turn was cancelled before it was taken. */
+export type LiveCallDiscardReason =
+  /** The call service closed its connection before taking it. */
+  | 'closed'
+  /** A later request named it in `supersedes`. */
+  | 'superseded'
+  /** Neither a `turn_taken` nor a cancellation came within `speculativeHoldMs`. */
+  | 'expired';
+
+/** A speculative turn that was cancelled: what the host's `discardTurn` is given. */
+export interface LiveCallDiscardedTurn {
+  turnId: string;
+  sessionId: string;
+  clientRef: string;
+  /** The conversation `resolveTurn` resolved it to. */
+  conversationId: string;
+  reason: LiveCallDiscardReason;
+}
+
+/** The turn a live call's `prefetchToolCalls` is asked about: the runtime's turn, and the call's ids. */
+export interface LiveCallPrefetchTurn extends PrefetchTurn {
+  sessionId: string;
+  clientRef: string;
+  kind: LiveCallTurnKind;
 }
 
 /** The live-call route's own settings, wherever it is mounted. */
@@ -241,7 +293,51 @@ export interface LiveCallTurnOptions {
         request: LiveCallTurnRequest,
         target: LiveCallTurnTarget,
       ) => LiveCallLine | null | undefined | Promise<LiveCallLine | null | undefined>);
+  /**
+   * Take turns before the call service has taken them. Declare
+   * `acceptsSpeculativeTurns` on your brain endpoint once this is on: the call
+   * service then sends a turn early, with `input.endOfTurn.speculative: true`,
+   * and the model starts at once. Until the call service's `turn_taken` notice
+   * arrives, the turn's room events (`agent:token` and every other) are held
+   * in order, its messages are not stored, the host's records
+   * (`recordTurnComplete`, `recordTurnFailure`, `onTurnEnd`) wait, and only
+   * read-only tools run (`RegisteredTool.readOnly`, `isReadOnlyTool`): a call
+   * to any other waits for the notice, then runs. The stream to the call
+   * service is not held. Taken, everything held goes out in order and the
+   * turn carries on. Cancelled, by the connection closing before the notice
+   * or by the turn's id in a later request's `supersedes`, the turn is
+   * stopped, everything held is dropped, a waiting call never runs, and
+   * `discardTurn` is called once. Default false: a speculative turn is run as
+   * any other, as before.
+   *
+   * The notice reaches the route that holds the turn only if the call
+   * service's requests for a session reach one process: run one, route by
+   * session, or relay notices with the handler's `turnTaken` and
+   * `cancelTurn`.
+   */
+  speculativeTurns?: boolean;
+  /**
+   * With `speculativeTurns`, required: removes what `resolveTurn` stored for a
+   * speculative turn that was cancelled (the person's message, the turn's
+   * record), so no later turn reads it. Called once per cancelled turn, after
+   * its run has ended and before a turn that supersedes it is resolved. What
+   * the worker stores itself is never stored for such a turn. Make it
+   * idempotent (delete by turn id). What it throws is logged.
+   */
+  discardTurn?: (turn: LiveCallDiscardedTurn) => void | Promise<void>;
+  /** How long a speculative turn is held for its `turn_taken` before it is discarded (`expired`). Default 60 s. */
+  speculativeHoldMs?: number;
+  /**
+   * Tool calls to make at a live-call turn's start, before the model's first
+   * step, so it answers in one round (`AgentRuntimeConfig.prefetchToolCalls`,
+   * which this takes the place of on a live call). Given the turn and the
+   * call's `sessionId`, `clientRef` and `kind`.
+   */
+  prefetchToolCalls?: PrefetchToolCalls<LiveCallPrefetchTurn>;
 }
+
+/** How long a speculative turn is held for its `turn_taken` by default. */
+export const DEFAULT_SPECULATIVE_HOLD_MS = 60_000;
 
 /** What of a live-call turn's reply is spoken (`LiveCallTurnOptions.speak`). */
 export const LIVE_CALL_SPEECH = ['all', 'final-round'] as const;
@@ -264,8 +360,22 @@ export interface LiveCallTurnHandlerConfig extends LiveCallTurnOptions {
   onTurnEnd?: (outcome: TurnOutcome) => void;
 }
 
+/**
+ * A speculative turn's relay, for a host whose call service's requests can
+ * reach more than one process: a `turn_taken` notice or a `supersedes` heard
+ * by another process is passed on here.
+ */
+export interface LiveCallSpeculativeTurns {
+  /** The call service took this turn: true when this process held it. */
+  turnTaken(notice: Pick<LiveCallTurnTakenNotice, 'sessionId' | 'turnId'>): boolean;
+  /** A later turn superseded this one: true when this process held it. Resolves once `discardTurn` has run. */
+  cancelTurn(turnId: string): Promise<boolean>;
+  /** Speculative turns held now, waiting to be taken. */
+  held(): number;
+}
+
 /** A Node request handler: mount it on a `POST` route of the product's own server. */
-export interface LiveCallTurnHandler {
+export interface LiveCallTurnHandler extends LiveCallSpeculativeTurns {
   (req: IncomingMessage, res: ServerResponse): void;
   /** Turns running now. */
   running(): number;
@@ -323,6 +433,9 @@ export function createLiveCallTurnHandler(config: LiveCallTurnHandlerConfig): Li
   return Object.assign((req: IncomingMessage, res: ServerResponse) => handle(req, res), {
     running: () => slots.running(),
     close: () => slots.drain(),
+    turnTaken: handle.turnTaken,
+    cancelTurn: handle.cancelTurn,
+    held: handle.held,
   });
 }
 
@@ -330,7 +443,10 @@ export function createLiveCallTurnHandler(config: LiveCallTurnHandlerConfig): Li
  * The route, for a host that already runs turns (the container adapter): it
  * shares that host's runtime and slots.
  */
-export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteHost): (req: IncomingMessage, res: ServerResponse) => void {
+export function liveCallRoute(
+  options: LiveCallTurnOptions,
+  host: LiveCallRouteHost,
+): ((req: IncomingMessage, res: ServerResponse) => void) & LiveCallSpeculativeTurns {
   const credentials = (typeof options?.credential === 'string' ? [options.credential] : [...(options?.credential ?? [])]).filter(
     (c) => typeof c === 'string' && c.length > 0,
   );
@@ -356,6 +472,18 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
       throw new Error('[agent-sdk] holdingLine must be a string, { text: string, speak?: string } or a function');
     }
   }
+  if (options.speculativeTurns !== undefined && typeof options.speculativeTurns !== 'boolean') {
+    throw new Error('[agent-sdk] speculativeTurns must be true or false');
+  }
+  const speculativeTurns = options.speculativeTurns === true;
+  if (speculativeTurns && typeof options.discardTurn !== 'function') {
+    throw new Error('[agent-sdk] speculativeTurns needs discardTurn: it removes what resolveTurn stored for a turn that was cancelled');
+  }
+  const holdMs = options.speculativeHoldMs ?? DEFAULT_SPECULATIVE_HOLD_MS;
+  if (!(Number.isFinite(holdMs) && holdMs > 0)) throw new Error(`[agent-sdk] speculativeHoldMs must be a positive number of ms, not ${holdMs}`);
+  if (options.prefetchToolCalls !== undefined && typeof options.prefetchToolCalls !== 'function') {
+    throw new Error('[agent-sdk] prefetchToolCalls must be a function of the turn');
+  }
 
   const { runner, slots, maxBodyBytes } = host;
   const logger = runner.logger;
@@ -372,7 +500,132 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
   /** The hang-up of each running live-call turn, by turn id: a newer turn that supersedes one stops it here at once. */
   const hangUps = new Map<string, AbortController>();
 
-  return (req, res) => {
+  // ─── Speculative turns ──────────────────────────────────────────────
+  /** A speculative turn this process holds until it is taken. */
+  interface HeldTurn {
+    gate: SpeculativeTurn;
+    sessionId: string;
+    clientRef: string;
+    /** What `resolveTurn` resolved it to, once it has: null when nothing ran. */
+    target: Promise<LiveCallTurnTarget | null>;
+    resolveTarget(target: LiveCallTurnTarget | null): void;
+    /** Settles once the turn's run has ended: after it, nothing of the turn is stored. */
+    ran: Promise<void>;
+    endRun(): void;
+    hangUp: AbortController | null;
+    timer: ReturnType<typeof setTimeout>;
+  }
+  const held = new Map<string, HeldTurn>();
+  /**
+   * Turns no longer held, kept for a while: taken (a notice that came before
+   * its turn's request was read is kept here too), or cancelled with their
+   * discard, so the close path and the `supersedes` path share one.
+   */
+  const past = new Map<string, { taken: true } | { discarded: Promise<void> }>();
+  /** How many past turns are kept, oldest out first. */
+  const PAST_TURNS_KEPT = 1_024;
+  const remember = (turnId: string, entry: { taken: true } | { discarded: Promise<void> }) => {
+    past.delete(turnId);
+    past.set(turnId, entry);
+    while (past.size > PAST_TURNS_KEPT) past.delete(past.keys().next().value as string);
+    const forget = setTimeout(() => {
+      if (past.get(turnId) === entry) past.delete(turnId);
+    }, holdMs);
+    forget.unref?.();
+  };
+
+  /** Whether the call service took this turn before its request was read. */
+  const takenEarly = (turnId: string): boolean => {
+    const known = past.get(turnId);
+    return !!known && 'taken' in known;
+  };
+
+  /** Holds a speculative turn from the moment its request is read, so a notice or a cancel that comes first finds it. */
+  const holdTurn = (request: LiveCallTurnRequest): SpeculativeTurn => {
+    const { turnId, sessionId, clientRef } = request;
+    const gate = createSpeculativeTurn(turnId, (error) =>
+      logger.error('[agent-sdk] Held work of a speculative live-call turn failed when it was taken', { turnId, sessionId, error: messageOf(error) }),
+    );
+    let resolveTarget!: (target: LiveCallTurnTarget | null) => void;
+    let endRun!: () => void;
+    const target = new Promise<LiveCallTurnTarget | null>((resolve) => (resolveTarget = resolve));
+    const ran = new Promise<void>((resolve) => (endRun = resolve));
+    const timer = setTimeout(() => {
+      logger.warn('[agent-sdk] A speculative live-call turn was neither taken nor cancelled in time; it is discarded', { turnId, sessionId, holdMs });
+      void cancelHeld(turnId, 'expired');
+    }, holdMs);
+    timer.unref?.();
+    held.set(turnId, { gate, sessionId, clientRef, target, resolveTarget, ran, endRun, hangUp: null, timer });
+    return gate;
+  };
+
+  /** Lets go of a held turn that ran nothing: there is nothing to take or discard. */
+  const releaseHeld = (turnId: string) => {
+    const entry = held.get(turnId);
+    if (!entry) return;
+    held.delete(turnId);
+    clearTimeout(entry.timer);
+    entry.resolveTarget(null);
+    entry.endRun();
+  };
+
+  /**
+   * Cancels a held speculative turn: it is stopped, what it held is dropped,
+   * and, once its run has ended, the host's `discardTurn` removes what it
+   * stored. The close path and the `supersedes` path share one discard.
+   */
+  const cancelHeld = (turnId: string, reason: LiveCallDiscardReason): Promise<void> => {
+    const entry = held.get(turnId);
+    if (!entry) {
+      const known = past.get(turnId);
+      return known && 'discarded' in known ? known.discarded : Promise.resolve();
+    }
+    held.delete(turnId);
+    clearTimeout(entry.timer);
+    entry.gate.cancel();
+    entry.hangUp?.abort('superseded');
+    logger.info('[agent-sdk] Speculative live-call turn cancelled; nothing of it is kept', { turnId, sessionId: entry.sessionId, reason });
+    const discarded = (async () => {
+      await entry.ran;
+      const target = await entry.target;
+      if (!target) return;
+      try {
+        await options.discardTurn!({ turnId, sessionId: entry.sessionId, clientRef: entry.clientRef, conversationId: target.conversationId, reason });
+      } catch (error) {
+        logger.error('[agent-sdk] discardTurn failed; what resolveTurn stored for the cancelled turn may still be in its conversation', {
+          turnId,
+          sessionId: entry.sessionId,
+          error: messageOf(error),
+        });
+      }
+    })();
+    remember(turnId, { discarded });
+    return discarded;
+  };
+
+  /** The call service took a turn: what it held goes out, and it carries on. */
+  const takeHeld = (notice: Pick<LiveCallTurnTakenNotice, 'sessionId' | 'turnId'>): boolean => {
+    const { turnId, sessionId } = notice;
+    const entry = held.get(turnId);
+    if (!entry) {
+      // Its request may not have been read yet: it runs as taken when it is.
+      if (speculativeTurns && !past.has(turnId)) remember(turnId, { taken: true });
+      logger.debug('[agent-sdk] turn_taken for a turn not held here', { turnId, sessionId });
+      return false;
+    }
+    if (entry.sessionId !== sessionId) {
+      logger.warn('[agent-sdk] turn_taken names a turn of another session; it is not taken', { turnId, sessionId });
+      return false;
+    }
+    held.delete(turnId);
+    clearTimeout(entry.timer);
+    remember(turnId, { taken: true });
+    logger.info('[agent-sdk] Speculative live-call turn taken', { turnId, sessionId });
+    void entry.gate.take();
+    return true;
+  };
+
+  const route = (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== 'POST') {
       res.setHeader('allow', 'POST');
       refuse(res, 405, 'METHOD_NOT_ALLOWED', 'Use POST');
@@ -396,6 +649,18 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
         else refuse(res, 400, 'INVALID_REQUEST', 'The body is not JSON');
         return;
       }
+      // The call service took a speculative turn: answered at once, whatever turn it names.
+      if (isLiveCallTurnTaken(body.value)) {
+        const notice = readLiveCallTurnTaken(body.value);
+        if (!notice.ok) {
+          refuse(res, 400, 'INVALID_REQUEST', notice.error);
+          return;
+        }
+        takeHeld(notice.notice);
+        res.writeHead(204);
+        res.end();
+        return;
+      }
       const reading = readLiveCallTurnRequest(body.value);
       if (!reading.ok) {
         refuse(res, 400, 'INVALID_REQUEST', reading.error);
@@ -403,25 +668,59 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
       }
       const request = reading.request;
       // The turns this one replaces stop now, if they still run here: their connections closed, or are closing.
+      // One still held as speculative is cancelled, and this turn is resolved only once it is discarded.
+      const discarded = Promise.all(request.supersedes.map((id) => cancelHeld(id, 'superseded')));
       for (const id of request.supersedes) hangUps.get(id)?.abort('superseded');
 
-      const refusal = slots.take(request.turnId, () => serve(request, res));
-      if (refusal) refuse(res, refusal.status, refusal.status === 409 ? 'TURN_RUNNING' : 'UNAVAILABLE', refusal.error);
+      if (held.has(request.turnId)) {
+        refuse(res, 409, 'TURN_RUNNING', `turn ${request.turnId} is already held`);
+        return;
+      }
+      // A speculative turn is held until it is taken, unless the notice that takes it came first.
+      const speculative = speculativeTurns && request.input?.endOfTurn?.speculative === true && !takenEarly(request.turnId) ? holdTurn(request) : null;
+      const refusal = slots.take(request.turnId, () => serve(request, res, speculative, discarded));
+      if (refusal) {
+        releaseHeld(request.turnId);
+        refuse(res, refusal.status, refusal.status === 409 ? 'TURN_RUNNING' : 'UNAVAILABLE', refusal.error);
+      }
     });
   };
 
-  async function serve(request: LiveCallTurnRequest, res: ServerResponse): Promise<void> {
+  return Object.assign(route, {
+    turnTaken: (notice: Pick<LiveCallTurnTakenNotice, 'sessionId' | 'turnId'>) => takeHeld(notice),
+    cancelTurn: async (turnId: string) => {
+      const was = held.has(turnId);
+      await cancelHeld(turnId, 'superseded');
+      return was;
+    },
+    held: () => held.size,
+  });
+
+  async function serve(
+    request: LiveCallTurnRequest,
+    res: ServerResponse,
+    speculative: SpeculativeTurn | null,
+    discarded: Promise<unknown>,
+  ): Promise<void> {
     const { turnId } = request;
     const hangUp = new AbortController();
-    // The caller closed the connection before the turn's answer ended: it stops the turn.
+    const holding = speculative ? held.get(turnId) : undefined;
+    if (holding) holding.hangUp = hangUp;
+    // The caller closed the connection before the turn's answer ended: it stops the turn, and a
+    // speculative turn not yet taken is cancelled.
     const onClose = () => {
-      if (!res.writableEnded) hangUp.abort('superseded');
+      if (res.writableEnded) return;
+      if (speculative) void cancelHeld(turnId, 'closed');
+      hangUp.abort('superseded');
     };
     res.once('close', onClose);
     hangUps.set(turnId, hangUp);
-    const call: LiveCallTurnCallContext = { signal: hangUp.signal };
+    const call: LiveCallTurnCallContext = { signal: hangUp.signal, speculative: speculative?.state() === 'held' };
+    let ranNothing = true;
 
     try {
+      // A speculative turn this one supersedes is gone from the conversation before this one is resolved.
+      await discarded;
       let target: LiveCallTurnTarget | null;
       try {
         target = await options.resolveTurn(request, call);
@@ -438,6 +737,7 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
         refuse(res, 404, 'UNKNOWN_CLIENT_REF', 'No conversation for this clientRef');
         return;
       }
+      holding?.resolveTarget(target);
 
       const payload = turnPayload(request, target);
       const invalid =
@@ -454,6 +754,7 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
 
       const stream = openLiveCallEventStream(res, keepAliveMs);
       const relay = relayTurn(turnId, stream, speak);
+      ranNothing = false;
       logger.info('[agent-sdk] Live-call turn', {
         turnId,
         sessionId: request.sessionId,
@@ -466,7 +767,13 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
         ...(request.client?.capture ? { capture: captureFacts(request.client.capture) } : {}),
         // Facts only: whether it can offer, the live device, an open offer. Never the token or the update's words.
         ...(request.client?.handoff ? { handoff: handoffFacts(request.client.handoff) } : {}),
+        ...(speculative ? { speculative: speculative.state() } : {}),
       });
+      // The host's calls for the turn's start, told which call it is.
+      const prefetch = options.prefetchToolCalls;
+      const prefetchToolCalls: PrefetchToolCalls | undefined = prefetch
+        ? (turn) => prefetch({ ...turn, sessionId: request.sessionId, clientRef: request.clientRef, kind: request.kind })
+        : undefined;
 
       let outcome: TurnOutcome;
       try {
@@ -481,17 +788,28 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
         outcome = greeting && !hangUp.signal.aborted
           ? // The greeting is stored and shown as its text; its spoken form rides its token to the stream alone.
             await runner.reply(payload, greeting.text, { observe: spokenAs(turnId, greeting, relay.observe), channel: LIVE_CALL_CHANNEL })
-          : await runner.run(payload, { observe: relay.observe, stopSignal: hangUp.signal, channel: LIVE_CALL_CHANNEL });
+          : await runner.run(payload, {
+              observe: relay.observe,
+              stopSignal: hangUp.signal,
+              channel: LIVE_CALL_CHANNEL,
+              ...(speculative ? { speculative } : {}),
+              ...(prefetchToolCalls ? { prefetchToolCalls } : {}),
+            });
       } catch (error) {
         // A turn's own failure is an outcome; this is the host's opening template, or the runtime around the turn.
         logger.error('[agent-sdk] The live-call turn could not run', { turnId, error: messageOf(error) });
         outcome = { status: 'failed', turnId, error: { code: 'WORKER_ERROR', message: messageOf(error), recoverable: false }, cause: error };
       }
-      try {
-        host.onTurnEnd?.(outcome);
-      } catch (error) {
-        logger.warn('[agent-sdk] onTurnEnd threw', { turnId, error: messageOf(error) });
-      }
+      const turnEnded = () => {
+        try {
+          host.onTurnEnd?.(outcome);
+        } catch (error) {
+          logger.warn('[agent-sdk] onTurnEnd threw', { turnId, error: messageOf(error) });
+        }
+      };
+      // A speculative turn's end is the host's to hear once it is taken, after its records; never if it is cancelled.
+      if (speculative) void speculative.defer(turnEnded);
+      else turnEnded();
 
       if (outcome.status === 'failed') stream.send('error', liveCallError(outcome.error.code));
       else if (outcome.status === 'refused') stream.send('error', liveCallError(outcome.refusedBy === 'beforeTurn' ? 'TURN_DECLINED' : 'TURN_REFUSED'));
@@ -501,6 +819,13 @@ export function liveCallRoute(options: LiveCallTurnOptions, host: LiveCallRouteH
     } finally {
       res.off('close', onClose);
       if (hangUps.get(turnId) === hangUp) hangUps.delete(turnId);
+      if (holding) {
+        // Its run has ended (a target already resolved is kept), so a discard waiting on it goes ahead.
+        holding.resolveTarget(null);
+        holding.endRun();
+        // Nothing ran: a speculative turn still held has nothing to take or discard.
+        if (ranNothing && held.get(turnId) === holding) releaseHeld(turnId);
+      }
     }
   }
 }
@@ -720,6 +1045,8 @@ function relayTurn(
           return;
         }
         case AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED: {
+          // A call the host prefetched is made before the model's first step, which answers from it: no wait to fill.
+          if (data.prefetched === true) return;
           // A tool that asks the person something (a choice) is the turn's end, not a wait.
           const name = data.name;
           if (holdingLine && !(typeof name === 'string' && (USER_INPUT_TOOLS as readonly string[]).includes(name))) {
