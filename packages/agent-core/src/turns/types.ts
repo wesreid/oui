@@ -91,47 +91,30 @@ export interface TurnStoppedMarker {
   /** Epoch ms. */
   at: number;
   /**
-   * What the turn had worked out when it was stopped: the end of its thinking
-   * (`stoppedTurnFindings`), which it had not yet said. A newer message that
-   * stops a turn must not start from less than the turn knew (2026-11-30: a
-   * turn had found that the person's images had no rename, was superseded by
-   * "what??" before it said so, and the turn that replaced it said they did).
-   * A later turn's model reads it after the stopped note
-   * (`turnStoppedFindingsNote`); the person's view never shows it. Absent when
-   * the turn had thought nothing, or its model does not say its thinking.
+   * Never written, and never read: markers stored by agent SDK 0.50.0 to 0.57.x
+   * carry the end of the stopped turn's thinking here, and the history ignores it.
+   *
+   * Those versions gave it back to the next turn's model as text. A model's own
+   * thinking, replayed as text, makes Claude decline every later call of the
+   * conversation (Bedrock `content_filtered`, the API's `refusal`): on dev,
+   * 2026-12-04, one superseded turn's thinking left a chat that answered
+   * nothing to four more messages. What a stopped turn had found reaches the
+   * next turn through its calls' results, which are stored with it
+   * (`turnStoppedResultsNote`).
+   *
+   * @deprecated Kept so a stored marker that has it still parses.
    */
   findings?: string;
 }
 
-/** The most of a stopped turn's thinking that a later turn reads: its end, where its conclusions are. */
-export const STOPPED_FINDINGS_MAX_CHARS = 1_500;
-
 /**
- * A stopped turn's thinking as a later turn reads it: trimmed, and when it is
- * longer than `STOPPED_FINDINGS_MAX_CHARS`, its end, from the first paragraph or
- * sentence that starts within it, after "…". Undefined when there is none.
+ * What a later turn's model reads after a stopped turn's note, when that turn
+ * made calls: their results are what it had found, and still hold. The stopped
+ * turn's thinking is never given back (`TurnStoppedMarker.findings`): this says
+ * where its findings are without repeating any of its reasoning.
  */
-export function stoppedTurnFindings(thinking: string): string | undefined {
-  const text = thinking.trim();
-  if (!text) return undefined;
-  if (text.length <= STOPPED_FINDINGS_MAX_CHARS) return text;
-  const tail = text.slice(text.length - STOPPED_FINDINGS_MAX_CHARS);
-  // Start where a paragraph or a sentence starts, unless that loses most of what is kept.
-  const start = /\n\s*\n|[.!?]\s+(?=[A-Z])/.exec(tail);
-  const from = start && start.index < STOPPED_FINDINGS_MAX_CHARS / 2 ? start.index + start[0].length : 0;
-  return `…${tail.slice(from).trimStart()}`;
-}
-
-/**
- * What a later turn's model reads of a stopped turn's findings, after the
- * stopped note: what the turn had worked out and not yet said, and that it
- * still holds for whatever the person asks now.
- */
-export function turnStoppedFindingsNote(findings: string): string {
-  return (
-    `[What this turn had worked out when it was stopped, and had not yet told the person: ${findings}\n` +
-    'It still holds unless the newer message changes it: answer with it in mind, and tell the person what it found that bears on what they ask now.]'
-  );
+export function turnStoppedResultsNote(): string {
+  return '[What its calls above returned is what it had found: it holds unless the newer message changes it, so answer with it in mind.]';
 }
 
 /**

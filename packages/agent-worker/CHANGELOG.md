@@ -1,5 +1,22 @@
 # @ouispec/agent-worker
 
+## 0.58.0
+
+### Minor Changes
+
+- A chat the model declines is never silent again, and a stopped turn's thinking is never given back. A model's own thinking, replayed as text, makes Claude decline every later call of the conversation (Bedrock `content_filtered`): on dev, 2026-12-04, one superseded turn's thinking, given back as its "findings", left a PA chat that answered nothing to four more messages, each turn completing with nothing said, called or stored.
+
+  - Agent worker: a stopped turn's mark no longer carries its thinking, and a later turn is never given `TurnStoppedMarker.findings`, whatever a stored marker holds; when the stopped turn made calls, a line after its note says their results are what it had found (`turnStoppedResultsNote`).
+  - Agent worker: a step the model declines (finish reason `content-filter`) is discarded with anything it streamed, is not run again, and the person is told; the turn ends `refused`. `Step completed` logs carry the provider's `rawFinishReason`.
+  - Agent core: `TurnEndReason` gains `refused`; `stoppedTurnFindings`, `turnStoppedFindingsNote` and `STOPPED_FINDINGS_MAX_CHARS` are removed; `TurnStoppedMarker.findings` is deprecated and ignored. Agent events: the turn-complete `endReason` enum gains `refused`. Agent React: a `refused` end is a problem, like `output_limit`.
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/agent-core@0.58.0
+  - @ouispec/agent-events@0.58.0
+  - @ouispec/bindings@0.29.2
+
 ## 0.57.0
 
 ### Minor Changes

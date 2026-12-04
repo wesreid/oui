@@ -306,8 +306,8 @@ export interface LiveCallStreamEvents {
   readback: { approvalId: string; text: string; speak?: string; expiresAt: string };
   /**
    * The turn is over. `stopReason` is how it ended: `complete`,
-   * `awaiting_approval`, `present_options`, `time_limit`, `output_limit` or
-   * `step_count` for a turn that ended by itself; `user_stop`, `superseded`,
+   * `awaiting_approval`, `present_options`, `time_limit`, `output_limit`,
+   * `refused` or `step_count` for a turn that ended by itself; `user_stop`, `superseded`,
    * `deadline` or `taken_over` (and any later stop reason) for one that was
    * stopped. `taken_over`: a person on the staff holds the conversation, and
    * the agent does not answer it until they hand it back; a turn that arrives

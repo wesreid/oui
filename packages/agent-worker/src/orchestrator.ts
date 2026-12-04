@@ -28,9 +28,8 @@ import {
   isTurnEndReason,
   staffMessageNote,
   takeoverNote,
-  stoppedTurnFindings,
-  turnStoppedFindingsNote,
   turnStoppedNote,
+  turnStoppedResultsNote,
   type ApprovalChannel,
   type ApprovalContinuation,
   type ApprovalRequiredEvent,
@@ -168,6 +167,15 @@ const OUTPUT_LIMIT_NOTE =
 /** What the person is told when every attempt at a step was cut off that way. */
 const OUTPUT_LIMIT_REPLY =
   'I ran out of room while working out how to do this, before I could start, so nothing was changed. Could you ask for it one part at a time?';
+/**
+ * What the person is told when the model declined to continue (finish reason
+ * `content-filter`: Bedrock's `content_filtered`, the API's `refusal`). The
+ * declined step is not run again: the same request is declined again, and a
+ * turn that said nothing left the person waiting with no reply (dev,
+ * 2026-12-04, four messages in a row).
+ */
+const REFUSED_REPLY =
+  'I couldn’t continue with that: the model declined to answer this part of our conversation, so nothing more was changed. Could you say what you want next in other words, or start a new chat for it?';
 const DEFAULT_TEMPERATURE = 0.3;
 const DEFAULT_TOOL_TIMEOUT_MS = 30_000;
 const DEFAULT_UI_RESULT_TIMEOUT_MS = 20_000;
@@ -555,13 +563,6 @@ export async function runAgentTurn(
   const recordedSteps: Array<RecordedStep & { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }> = [];
   const recordedCalls = new Map<string, RecordedCall & { settled: Promise<void> }>();
   let streamedText = '';
-  /**
-   * The model's thinking this turn, as its stream gives it, a block to a
-   * paragraph: what a stopped turn had worked out and not yet said
-   * (`TurnStoppedMarker.findings`), which the turn that follows it reads. Only
-   * a model that says its thinking (a summary the host asked for) gives any.
-   */
-  let thinking = '';
   /**
    * What the model has written this turn, as its stream gives it, ahead of any
    * tool call that follows it in the same step (`replyRecorder`): what a tool
@@ -2367,6 +2368,8 @@ export async function runAgentTurn(
   let outputLimitRetries = 0;
   let outputLimitNote: string | null = null;
   let outputLimited = false;
+  // The step the model declined (finish reason `content-filter`): counted, never stored or given back.
+  let declinedStep: SegmentStep | null = null;
 
   // A resumed turn with nothing left to report (every request it named left out) calls no model: it
   // ends at once, complete, having stored nothing of its own.
@@ -2399,8 +2402,6 @@ export async function runAgentTurn(
         // A model named by its id is not wrapped: its text is recorded here instead.
         if (typeof config.model === 'string') recordReply(chunk as { type: string; text?: unknown });
         reasoningRelay.onPart(chunk);
-        if (chunk.type === 'reasoning-start' && thinking) thinking += '\n\n';
-        else if (chunk.type === 'reasoning-delta' && typeof (chunk as { text?: unknown }).text === 'string') thinking += (chunk as { text: string }).text;
         // A call no tool of the step can run (a tool the step does not offer, input that would not parse) never
         // reaches `execute`: it is known here, as it arrives, before the step ends or the turn decides to.
         if (chunk.type === 'tool-call' && (chunk as { invalid?: boolean }).invalid) {
@@ -2591,7 +2592,7 @@ export async function runAgentTurn(
           instructions: instructionsFor(offered),
         };
       },
-      onStepEnd: async ({ text, toolCalls, usage: stepUsage, finishReason }) => {
+      onStepEnd: async ({ text, toolCalls, usage: stepUsage, finishReason, rawFinishReason }) => {
         stepTextReported += text?.length ?? 0;
         const calledTools = (toolCalls?.length ?? 0) > 0;
         recordedSteps.push({
@@ -2606,8 +2607,12 @@ export async function runAgentTurn(
         // hand-back for time) or it was the last step allowed. A round cut off at the output limit having
         // said and called nothing never is: it runs again, or the person is told (below).
         const cutOff = finishReason === 'length' && !text && !calledTools;
+        // A step the model declined is never the last round: the person is told so in one after it (below).
+        const declined = finishReason === 'content-filter';
         const final =
-          !cutOff && (!calledTools || recordedSteps.length >= maxRounds || endsAfterRound(text, toolCalls ?? []));
+          !cutOff &&
+          !declined &&
+          (!calledTools || recordedSteps.length >= maxRounds || endsAfterRound(text, toolCalls ?? []));
         roundEnds.push({ at: stepTextReported, calledTools, final, paragraph: !!text && calledTools });
         // Sent now when the stream has already delivered the round's text; else when it has.
         await endReachedRounds();
@@ -2619,6 +2624,8 @@ export async function runAgentTurn(
           toolCallCount: toolCalls?.length ?? 0,
           totalTextEmitted,
           finishReason,
+          // The provider's own word for it (Bedrock's `content_filtered` behind `content-filter`).
+          rawFinishReason,
           outputTokens: stepUsage?.outputTokens ?? 0,
           // How this step's input was billed: read from the cache, written to it, or neither.
           inputTokens: stepUsage?.inputTokens ?? 0,
@@ -2680,9 +2687,25 @@ export async function runAgentTurn(
       // less, in a new segment; if that is cut off too, the person is told.
       const last = steps.at(-1);
       const cutOff = last?.finishReason === 'length' && !last.text && (last.toolCalls?.length ?? 0) === 0;
-      const kept = cutOff ? steps.slice(0, -1).flatMap((step) => step.response.messages) : response.messages;
+      // A step the model declined ends the stream too. Whatever it produced before the decline is
+      // discarded, as the provider asks: kept, it would be read as a finished reply, and given back it
+      // can be declined again. It is not run again: the same request is declined the same way. The
+      // person is told (below), and the turn ends `refused`.
+      const declined = last?.finishReason === 'content-filter';
+      const kept = cutOff || declined ? steps.slice(0, -1).flatMap((step) => step.response.messages) : response.messages;
       responseMessageCount += kept.length;
       conversation = [...conversation, ...kept];
+      if (declined) {
+        declinedStep = last;
+        log('warn', 'agent:llm', 'The model declined to continue; its step is discarded and the person is told', {
+          turnId,
+          segment: segments,
+          rawFinishReason: last.rawFinishReason,
+          textLength: last.text?.length ?? 0,
+          toolCallCount: last.toolCalls?.length ?? 0,
+          outputTokens: last.usage?.outputTokens ?? 0,
+        });
+      }
       if (cutOff) {
         const retry = outputLimitRetries < OUTPUT_LIMIT_RETRIES && allSteps.length < maxRounds;
         log('warn', 'agent:llm', 'Step cut off at the output limit before it said or did anything', {
@@ -2713,6 +2736,10 @@ export async function runAgentTurn(
   if (outputLimited && !stopOf(abortController.signal)) {
     await sayAsFinalRound(OUTPUT_LIMIT_REPLY);
   }
+  // The model declined: the person hears so, rather than nothing.
+  if (declinedStep && !stopOf(abortController.signal)) {
+    await sayAsFinalRound(REFUSED_REPLY);
+  }
 
   // ─── Stopped, or ending ────────────────────────────────────────────────────
   // Decided here with nothing awaited in between: either the stop was heard
@@ -2733,6 +2760,8 @@ export async function runAgentTurn(
     stopReason = 'awaiting_approval';
   } else if (outputLimited) {
     stopReason = 'output_limit';
+  } else if (declinedStep) {
+    stopReason = 'refused';
   } else if (handedBackForTime) {
     stopReason = 'time_limit';
   } else if (steps.length >= maxRounds) {
@@ -2845,7 +2874,15 @@ export async function runAgentTurn(
     ...(continued?.persisted ?? []),
     ...(resumed?.persisted ?? []),
     ...convertResponseToTurnMessages(
-      { steps: withRepliesFromCards(outputLimited ? [...steps, { text: OUTPUT_LIMIT_REPLY, toolCalls: [] }] : steps) },
+      {
+        steps: withRepliesFromCards(
+          outputLimited
+            ? [...steps, { text: OUTPUT_LIMIT_REPLY, toolCalls: [] }]
+            : declinedStep
+              ? [...steps.filter((step) => step !== declinedStep), { text: REFUSED_REPLY, toolCalls: [] }]
+              : steps,
+        ),
+      },
       executedToolResults,
     ),
   ];
@@ -2973,9 +3010,9 @@ export async function runAgentTurn(
       }
     }
 
-    // What it had worked out and not yet said goes with the mark, for the turn that follows it.
-    const findings = stoppedTurnFindings(thinking);
-    const marker: TurnStoppedMarker = { reason: stopped.reason, at: stopped.at, ...(findings ? { findings } : {}) };
+    // The mark carries no thinking: a model's thinking given back as text makes it decline the
+    // rest of the conversation (`TurnStoppedMarker.findings`). What the turn found is in its calls' results.
+    const marker: TurnStoppedMarker = { reason: stopped.reason, at: stopped.at };
     const newMessages: TurnMessage[] = [
       ...(earlier.expired?.persisted ?? []),
       ...(earlier.continued?.persisted ?? []),
@@ -3173,6 +3210,8 @@ export function convertHistoryToCoreMessages(
     })),
   });
 
+  /** Whether the assistant has made a call since the person's last message: a stopped turn's results note needs one. */
+  let calledSinceUser = false;
   for (let idx = 0; idx < history.length; idx++) {
     const msg = history[idx];
     if (msg.role === 'staff') {
@@ -3202,15 +3241,21 @@ export function convertHistoryToCoreMessages(
       const entry: ModelMessage = { role: 'user', content: withPageAtStart(said, msg.pageAtStart) };
       ownMessages.set(entry, said);
       messages.push(entry);
+      calledSinceUser = false;
     } else if (msg.role === 'assistant') {
+      if (msg.tool_calls?.length) calledSinceUser = true;
       // A stopped turn's last message says so after its text.
       // A message that has only that carries the line as its whole text: an
       // empty text block is refused by a model provider.
-      // What it had worked out and not yet said follows the line, so the turn after it starts from what it knew.
+      // When the turn made calls, a line after it says their results are what it had found, so the turn
+      // after it starts from what it knew. Its thinking is never given back, whatever the marker holds
+      // (`TurnStoppedMarker.findings`): replayed as text, it makes the model decline the conversation.
       const stoppedLine = msg.stopped ? turnStoppedNote(msg.stopped) : null;
-      const findingsLine = msg.stopped?.findings?.trim() ? turnStoppedFindingsNote(msg.stopped.findings.trim()) : null;
+      const resultsLine = msg.stopped && msg.stopped.reason !== 'taken_over' && calledSinceUser ? turnStoppedResultsNote() : null;
       const said = msg.content && msg.content.trim() ? msg.content : null;
-      const text = [said, stoppedLine && !said?.includes(stoppedLine) ? stoppedLine : null, findingsLine].filter(Boolean).join('\n\n');
+      const text = [said, stoppedLine && !said?.includes(stoppedLine) ? stoppedLine : null, resultsLine && !said?.includes(resultsLine) ? resultsLine : null]
+        .filter(Boolean)
+        .join('\n\n');
       if (text || msg.tool_calls?.length) {
         const parts: Array<TextPart | ToolCallPart> = [];
 
