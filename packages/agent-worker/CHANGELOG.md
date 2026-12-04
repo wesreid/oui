@@ -1,5 +1,11 @@
 # @ouispec/agent-worker
 
+## 0.60.0
+
+### Minor Changes
+
+- `client.vision.facing`: which way the caller's camera faces, as their call states it, `user` (their own face) or `environment` (they turned a phone's back camera to show you something, such as their car). `TurnVision` gains an optional `facing` (`CameraFacing`, `CAMERA_FACINGS`); a value this version does not know, or a facing while the character may not see, reads as none, and a facing that is not a string is refused (`client.vision.facing must be a string or null`). While it is `environment`, the turn's vision line says a look shows what the caller is pointing the camera at, not them (`FACING_AWAY`), and the turn's log facts carry `facing`.
+
 ## 0.59.0
 
 ### Minor Changes

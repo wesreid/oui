@@ -22,7 +22,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { AGENT_SOCKET_EVENTS } from '@ouispec/agent-core';
 import { LIVE_CALL_GLANCE_MESSAGE, readLiveCallTurnRequest, type LiveCallRequestReading } from '../live-call/protocol.js';
 import { createLiveCallTurnHandler, liveCallTurnMessage, type LiveCallTurnHandlerConfig } from '../live-call/handler.js';
-import { LOOK_WHEN, readTurnVision, visionText, VISION_LIMITS, type TurnVision, type VisionLook } from '../prompt/vision.js';
+import { FACING_AWAY, LOOK_WHEN, readTurnVision, visionFacts, visionText, VISION_LIMITS, type TurnVision, type VisionLook } from '../prompt/vision.js';
 import { LOOK_LIMITS, LOOK_TOOL, lookTool, VISION_TOOL_CLASS } from '../vision/look-tool.js';
 import { payloadRefusal, type AgentTurnRunner, type TurnHost, type TurnOutcome } from '../runtime/turn-runner.js';
 import type { AgentTurnPayload } from '../runtime/types.js';
@@ -153,6 +153,15 @@ describe('client.vision on a live-call turn', () => {
     expect(JSON.stringify(read)).not.toContain(frame.data);
   });
 
+  it('reads which way the caller’s camera faces, and nothing of a facing it does not know or a camera nobody may see', () => {
+    // A caller on a phone turns its back camera to show their car.
+    expect(visionOf({ ...canSee(LOOK_URL), facing: 'environment' })).toMatchObject({ canLook: true, facing: 'environment' });
+    expect(visionOf({ ...canSee(LOOK_URL), facing: 'user' })).toMatchObject({ facing: 'user' });
+    // An older call service, a camera that says nothing, or a facing this version does not know.
+    for (const facing of [undefined, null, 'sideways']) expect(visionOf({ ...canSee(LOOK_URL), facing })).not.toHaveProperty('facing');
+    expect(visionOf({ seeing: false, remarks: false, absent: 'turned_off', facing: 'environment' })).not.toHaveProperty('facing');
+  });
+
   it('keeps what a look noticed for its glance alone', () => {
     const reading = readLiveCallTurnRequest({ ...SPOKEN, client: { vision: canSee(LOOK_URL, { observation: OBSERVATION }) } });
     expect(reading.ok && reading.request.client?.vision?.observation).toBeNull();
@@ -174,6 +183,7 @@ describe('client.vision on a live-call turn', () => {
       [{ ...canSee(LOOK_URL), look: { ...lookOf(LOOK_URL), token: '' } }, /^client\.vision\.look\.token must be a bearer token/],
       [{ ...canSee(LOOK_URL), look: { ...lookOf(LOOK_URL), expiresAt: 'in a minute' } }, /^client\.vision\.look\.expiresAt must be an ISO 8601/],
       [{ ...canSee(LOOK_URL), observation: 7 }, /^client\.vision\.observation must be a string or null/],
+      [{ ...canSee(LOOK_URL), facing: true }, /^client\.vision\.facing must be a string or null/],
       [{ ...canSee(LOOK_URL), observation: 'x'.repeat(VISION_LIMITS.observationChars + 1) }, /^client\.vision\.observation is longer than 1000 characters/],
     ];
     for (const [vision, error] of cases) {
@@ -238,6 +248,19 @@ describe('the vision clause', () => {
     const off = line(canSee(LOOK_URL, { remarks: false }));
     expect(off).toContain('Do not bring up what you see unless they ask about it.');
     expect(off).not.toContain('compliment');
+  });
+
+  it('says a look shows what the caller is pointing their camera at while it faces away from them', () => {
+    const showing = line(canSee(LOOK_URL, { facing: 'environment' }));
+    expect(showing).toContain(FACING_AWAY);
+    expect(FACING_AWAY).toBe(
+      'The user has turned their camera away from themselves (a phone’s back camera): what a look shows is what they are pointing it at to show you, not them.',
+    );
+    expect(showing.match(/<\/vision>/g)).toHaveLength(1);
+    expect(line(canSee(LOOK_URL, { facing: 'user' }))).not.toContain(FACING_AWAY);
+    expect(line(canSee(LOOK_URL))).not.toContain(FACING_AWAY);
+    expect(visionFacts(readTurnVision({ ...canSee(LOOK_URL), facing: 'environment' }) as TurnVision)).toMatchObject({ facing: 'environment' });
+    expect(visionFacts(readTurnVision(canSee(LOOK_URL)) as TurnVision)).not.toHaveProperty('facing');
   });
 
   it('gives a glance what was noticed, as data the model cannot take for an instruction', () => {
