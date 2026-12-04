@@ -295,8 +295,8 @@ export type {
 } from './live-call/protocol.js';
 export { DEFAULT_KEEP_ALIVE_MS as LIVE_CALL_KEEP_ALIVE_MS } from './live-call/event-stream.js';
 // Whether the model may look at the person's camera on a turn: read, and told to the model; and the look itself.
-export { readTurnVision, visionText, visionFacts, VISION_ABSENCES, VISION_LIMITS, LOOK_WHEN } from './prompt/vision.js';
-export type { TurnVision, VisionLook, VisionAbsence } from './prompt/vision.js';
+export { readTurnVision, visionText, visionFacts, VISION_ABSENCES, VISION_LIMITS, LOOK_WHEN, CAMERA_FACINGS, FACING_AWAY } from './prompt/vision.js';
+export type { TurnVision, VisionLook, VisionAbsence, CameraFacing } from './prompt/vision.js';
 export { lookTool, LOOK_TOOL, LOOK_LIMITS, LOOK_ABSENCES, VISION_TOOL_CLASS } from './vision/look-tool.js';
 export type { LookAbsence } from './vision/look-tool.js';
 // A client's photo captures on a call: read, told to the model, and the tools that start, read and stop them.
