@@ -27,6 +27,9 @@ import { handoffFacts, readTurnHandoff } from '../prompt/handoff.js';
 import type { AgentTurnInput, AgentTurnResult, TurnMessage } from '../types.js';
 import type { AgentRuntimeConfig, AgentTurnPayload } from './types.js';
 import { assertAgentRuntimeConfig } from './config.js';
+import type { SpeculativeTurn } from './speculative.js';
+import type { PrefetchToolCall, PrefetchToolCalls } from '../tools/prefetch.js';
+import { readClientMessageInput } from '../prompt/spoken-input.js';
 
 export interface CategorizedError {
   code: string;
@@ -84,6 +87,19 @@ export interface TurnHost {
    * calls `run` itself may name its own (`sms`, `chat`). Default `direct`.
    */
   channel?: AgentTurnChannel;
+  /**
+   * The turn was started before it was taken (a live call's speculative turn,
+   * runtime/speculative.ts). Until `take()`, the turn's room events, its
+   * stored messages (`persistMessages`) and the host's records of it
+   * (`recordTurnComplete`, `recordTurnFailure`) wait in the gate, in the order
+   * the turn produced them, and a call to a tool that is not read-only
+   * (`isReadOnlyTool`) waits too; `observe` is not held. Once `cancel()`ed,
+   * all of it is dropped. `run` then answers as soon as the turn has ended,
+   * with the outcome as it stands: what the store says comes after.
+   */
+  speculative?: SpeculativeTurn;
+  /** The calls to make at this turn's start, in place of the configuration's `prefetchToolCalls`. */
+  prefetchToolCalls?: PrefetchToolCalls;
 }
 
 export interface AgentTurnRunner {
@@ -205,12 +221,14 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
    * the host observing the turn, then to the room. What the filter drops
    * reaches neither.
    */
-  const turnEmit = (turn: AgentTurnInfo, observe: TurnEventObserver | undefined): RealtimeEmitAdapter => {
+  const turnEmit = (turn: AgentTurnInfo, observe: TurnEventObserver | undefined, speculative?: SpeculativeTurn): RealtimeEmitAdapter => {
+    // A speculative turn's room hears it only once it is taken, in the order it was emitted; the host's observer at once.
+    const room: RealtimeEmitAdapter = speculative ? { emit: (r, event, data) => speculative.defer(() => roomEmit.emit(r, event, data)) } : roomEmit;
     const observed = observe
-      ? teeEmitAdapter(roomEmit, observe, (error, event) =>
+      ? teeEmitAdapter(room, observe, (error, event) =>
           logger.warn('[agent-sdk] The host could not observe a turn event; it was still sent to the room', { turnId: turn.id, event, error: messageOf(error) }),
         )
-      : roomEmit;
+      : room;
     const filter = config.filterEvent;
     if (!filter) return observed;
     return filterEmitAdapter(
@@ -227,7 +245,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
    */
   async function admit(
     payload: AgentTurnPayload,
-    host: Pick<TurnHost, 'observe' | 'channel'>,
+    host: Pick<TurnHost, 'observe' | 'channel' | 'speculative'>,
   ): Promise<{ payload: AgentTurnPayload; turn: AgentTurnInfo } | { outcome: TurnOutcome }> {
     const asSent = turnInfoOf(payload, host.channel, payload.channel);
     if (!config.beforeTurn) return { payload, turn: asSent };
@@ -235,7 +253,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
     try {
       admitted = await config.beforeTurn(payload, asSent);
     } catch (error) {
-      return { outcome: await fail(payload, turnEmit(asSent, host.observe), error) };
+      return { outcome: await fail(payload, turnEmit(asSent, host.observe, host.speculative), error) };
     }
     if (admitted === null) {
       logger.info('[agent-sdk] Turn refused by the host’s beforeTurn; nothing was run', { turnId: payload.turnId, channel: asSent.channel });
@@ -244,7 +262,9 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
     const changed = IDENTITY_FIELDS.filter((f) => admitted?.[f] !== payload[f]);
     const invalid = payloadRefusal(admitted) ?? (changed.length > 0 ? `it changed the turn's ${changed.join(', ')}` : null);
     if (invalid) {
-      return { outcome: await fail(payload, turnEmit(asSent, host.observe), new Error(`[agent-sdk] beforeTurn returned a turn that cannot run: ${invalid}`)) };
+      return {
+        outcome: await fail(payload, turnEmit(asSent, host.observe, host.speculative), new Error(`[agent-sdk] beforeTurn returned a turn that cannot run: ${invalid}`)),
+      };
     }
     return { payload: admitted, turn: turnInfoOf(admitted, host.channel, admitted.channel) };
   }
@@ -286,7 +306,9 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
       if ('outcome' in admission) return admission.outcome;
       const { payload, turn } = admission;
       const { turnId, conversationId, userId, accountId, socketRoom, content, context, userToken, approval, resume } = payload;
-      const emit = turnEmit(turn, host.observe);
+      // A speculative turn's room events, stores and records wait until it is taken (runtime/speculative.ts).
+      const gate = host.speculative;
+      const emit = turnEmit(turn, host.observe, gate);
       const supersedes = Array.isArray(payload.supersedes) ? payload.supersedes.filter((id) => typeof id === 'string' && id) : [];
       // The message's files, by reference: anything that is not one is left out.
       // Each file once.
@@ -341,6 +363,24 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
       const waiting = new AbortController();
       stopWatch.onStop(() => waiting.abort());
 
+      // The calls the host makes at turn start: asked for now, beside reading the history, and made
+      // by the orchestrator as it builds the prompt (tools/prefetch.ts).
+      const prefetchHook = host.prefetchToolCalls ?? config.prefetchToolCalls;
+      const prefetch = prefetchHook
+        ? askPrefetch(prefetchHook, {
+            turnId,
+            conversationId,
+            userId,
+            accountId,
+            text: content,
+            input: readClientMessageInput(context ?? null),
+            context: context ?? null,
+            channel: turn.channel,
+            speculative: !!gate,
+            signal: waiting.signal,
+          })
+        : undefined;
+
       try {
         let history: Awaited<ReturnType<typeof config.getHistory>>;
         try {
@@ -379,6 +419,8 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
           stopWatch,
           ...(host.remainingMs ? { remainingMs: host.remainingMs } : {}),
           channel: turn.channel,
+          ...(prefetch ? { prefetch } : {}),
+          ...(gate ? { speculative: gate } : {}),
         };
 
         const tools = await resolveTools({ userId, accountId, turnId });
@@ -389,8 +431,14 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
         let stored = false;
         /** Whether the host's store failed (threw), as opposed to finding the turn given up on. */
         let storeFailed = false;
-        const persist = async (turn: { newMessages: TurnMessage[]; usage: AgentTurnResult['usage']; stopped?: TurnStoppedMarker; pageAtStart?: string }) => {
+        type Stored = { newMessages: TurnMessage[]; usage: AgentTurnResult['usage']; stopped?: TurnStoppedMarker; pageAtStart?: string };
+        // A speculative turn is stored once it is taken, in its place among its room events: before its
+        // `turn_complete`, as any turn is. Cancelled, it is never stored.
+        const persist = (turn: Stored): Promise<void> => {
           persisted = true;
+          return gate ? gate.defer(() => store(turn)) : store(turn);
+        };
+        const store = async (turn: Stored) => {
           try {
             const answer = await config.persistMessages({
               turnId,
@@ -466,56 +514,74 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
           ...(result.coercedJsonString ? { coercedJsonString: result.coercedJsonString } : {}),
         });
 
-        // A turn that ran out of time and could not store what it had is not a stopped turn:
-        // nothing of it was kept. It is recorded as having run out of time.
-        if (result.stopped?.reason === 'deadline' && (result.stored === false || storeFailed)) {
-          const categorized: CategorizedError = {
-            code: TURN_DEADLINE_EXCEEDED,
-            message: 'The turn ran out of time, and what it had done could not be stored.',
-            recoverable: false,
-          };
-          logger.error('[agent-sdk] Turn ran out of time and its store failed', { turnId, rounds: result.rounds });
-          await recordFailure(payload, categorized, db);
-          return { status: 'stopped', turnId, rounds: result.rounds, stopReason: 'deadline', stored: false };
-        }
-
-        if (config.recordTurnComplete) {
-          try {
-            await config.recordTurnComplete({
-              turnId,
-              conversationId,
-              rounds: result.rounds,
-              usage: result.usage,
-              ...(result.stopped ? { stopReason: result.stopped.reason } : {}),
-              ...(result.attachments ? { attachments: result.attachments } : {}),
-              ...(result.resumed ? { resumed: result.resumed } : {}),
-              ...(result.answerlessEnd ? { answerlessEnd: result.answerlessEnd } : {}),
-              ...(result.coercedJsonString ? { coercedJsonString: result.coercedJsonString } : {}),
-              db,
-            });
-          } catch (err) {
-            logger.warn('[agent-sdk] recordTurnComplete failed', { error: messageOf(err) });
-          }
-        }
-
-        // A turn that ended without announcing itself complete still has its messages stored.
-        if (!persisted) await persist(result);
-        // Expired approvals this turn claimed are in the conversation now: the claims no longer
-        // lapse. Not stored (or not confirmed), a claim lapses and a later turn stores it again.
-        if (stored && approvals.confirmExpirySettled) {
-          for (const approvalId of result.settledApprovals ?? []) {
-            try {
-              await approvals.confirmExpirySettled(approvalId, { userId, conversationId });
-            } catch (err) {
-              logger.warn('[agent-sdk] Could not confirm an expired approval as stored', { turnId, approvalId, error: messageOf(err) });
-            }
-          }
-        }
-        return result.stopped
+        const reported: TurnOutcome = result.stopped
           ? { status: 'stopped', turnId, rounds: result.rounds, stopReason: result.stopped.reason }
           : { status: 'completed', turnId, rounds: result.rounds };
+        /** What follows the turn's end: its records, and its store when the turn did not ask for it itself. */
+        const settle = async (): Promise<TurnOutcome> => {
+          // A turn that ran out of time and could not store what it had is not a stopped turn:
+          // nothing of it was kept. It is recorded as having run out of time.
+          if (result.stopped?.reason === 'deadline' && (result.stored === false || storeFailed)) {
+            const categorized: CategorizedError = {
+              code: TURN_DEADLINE_EXCEEDED,
+              message: 'The turn ran out of time, and what it had done could not be stored.',
+              recoverable: false,
+            };
+            logger.error('[agent-sdk] Turn ran out of time and its store failed', { turnId, rounds: result.rounds });
+            await recordFailure(payload, categorized, db);
+            return { status: 'stopped', turnId, rounds: result.rounds, stopReason: 'deadline', stored: false };
+          }
+
+          if (config.recordTurnComplete) {
+            try {
+              await config.recordTurnComplete({
+                turnId,
+                conversationId,
+                rounds: result.rounds,
+                usage: result.usage,
+                ...(result.stopped ? { stopReason: result.stopped.reason } : {}),
+                ...(result.attachments ? { attachments: result.attachments } : {}),
+                ...(result.resumed ? { resumed: result.resumed } : {}),
+                ...(result.answerlessEnd ? { answerlessEnd: result.answerlessEnd } : {}),
+                ...(result.coercedJsonString ? { coercedJsonString: result.coercedJsonString } : {}),
+                db,
+              });
+            } catch (err) {
+              logger.warn('[agent-sdk] recordTurnComplete failed', { error: messageOf(err) });
+            }
+          }
+
+          // A turn that ended without announcing itself complete still has its messages stored.
+          if (!persisted) {
+            persisted = true;
+            await store(result);
+          }
+          // Expired approvals this turn claimed are in the conversation now: the claims no longer
+          // lapse. Not stored (or not confirmed), a claim lapses and a later turn stores it again.
+          if (stored && approvals.confirmExpirySettled) {
+            for (const approvalId of result.settledApprovals ?? []) {
+              try {
+                await approvals.confirmExpirySettled(approvalId, { userId, conversationId });
+              } catch (err) {
+                logger.warn('[agent-sdk] Could not confirm an expired approval as stored', { turnId, approvalId, error: messageOf(err) });
+              }
+            }
+          }
+          return reported;
+        };
+        if (!gate) return await settle();
+        // A speculative turn's records follow its store, once it is taken: never if it is cancelled.
+        let settled: TurnOutcome | null = null;
+        const settling = gate.defer(async () => {
+          settled = await settle();
+        });
+        if (gate.state() === 'held') return reported;
+        await settling;
+        return settled ?? reported;
       } catch (error) {
-        return fail(payload, emit, error, (categorized) => recordFailure(payload, categorized, db));
+        return fail(payload, emit, error, (categorized) =>
+          gate ? gate.defer(() => recordFailure(payload, categorized, db)) : recordFailure(payload, categorized, db),
+        );
       } finally {
         stopWatch.close();
       }
@@ -587,6 +653,19 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
       }
     },
   };
+
+  /**
+   * The host's prefetch hook, asked once: what it answers, or nothing when it
+   * throws. The orchestrator reads and checks each call (tools/prefetch.ts).
+   */
+  async function askPrefetch(hook: PrefetchToolCalls, turn: Parameters<PrefetchToolCalls>[0]): Promise<ReadonlyArray<PrefetchToolCall>> {
+    try {
+      return await hook(turn);
+    } catch (error) {
+      logger.warn('[agent-sdk] prefetchToolCalls failed; nothing is prefetched this turn', { turnId: turn.turnId, error: messageOf(error) });
+      return [];
+    }
+  }
 
   /**
    * The host's claim on the turn (`recordTurnStart`): the outcome of a turn its

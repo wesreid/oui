@@ -54,6 +54,10 @@ export function assertAgentRuntimeConfig<TDb>(config: Partial<AgentRuntimeConfig
   readStateDigestId(config.uiActions?.stateDigestId);
   // So does a knowledge placement the worker does not know.
   readKnowledgePlacement(config.uiActions?.knowledgePlacement);
+  // A prefetch hook that is not one would fail every turn quietly.
+  if (config.prefetchToolCalls !== undefined && typeof config.prefetchToolCalls !== 'function') {
+    throw new Error('[agent-sdk] prefetchToolCalls must be a function of the turn');
+  }
   // And a trailer tool that cannot be one (tools/trailer.ts); a resolver's are checked when it gives a turn its tools.
   if (Array.isArray(config.tools)) assertTrailerTools(config.tools, config.model);
 }

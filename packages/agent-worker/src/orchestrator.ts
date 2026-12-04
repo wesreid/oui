@@ -18,6 +18,7 @@
  *   - ApiSurface binding for tool execution
  *   - Configurable TurnPolicy for product-specific step control
  */
+import { randomUUID } from 'node:crypto';
 import { streamText, dynamicTool, jsonSchema, isStepCount, wrapLanguageModel, NoSuchToolError } from 'ai';
 import type { ModelMessage, AssistantModelMessage, ToolModelMessage, TextPart, ToolCallPart } from 'ai';
 import {
@@ -125,6 +126,8 @@ import { describeSchema } from './ui/outline.js';
 import { createUISequence, type UISlot } from './ui/ui-sequence.js';
 import { actionCallAsUiAct } from './ui/action-as-tool.js';
 import { createTurnLedger } from './turn-ledger.js';
+import { isReadOnlyTool } from './tools/read-only.js';
+import { readPrefetchCalls, type PrefetchToolCall } from './tools/prefetch.js';
 import { DEFAULT_PAGE_STATE_CHARS, observationSchemas, observationsText, pageStateFit } from './ui/observations.js';
 import { approvalConfirmedBy, approvalRequirement, approvalToolNote, VOICE_APPROVAL_CHANNELS, type ApprovalRequirement } from './approvals/requirement.js';
 import { buildApprovalPreview, declaredTitle } from './approvals/preview.js';
@@ -258,6 +261,8 @@ type AiTool = ReturnType<typeof dynamicTool>;
 interface CallOutcome {
   text: string;
   ran: boolean;
+  /** A prefetched call that would need the person's approval: it is not made, and nothing of it is recorded. */
+  dropped?: true;
 }
 
 /** A call refused before its tool ran. */
@@ -482,6 +487,10 @@ export async function runAgentTurn(
   // A UI tool waiting on work it started stops in time for the model to answer.
   const uiWaitDeadline = () => turnStartedAt + turnDeadlineMs - UI_ANSWER_MARGIN_MS;
   const abortController = new AbortController();
+  /** What the turn's prefetched calls came to: the model's messages for them, and what is stored. */
+  type Prefetched = { messages: ModelMessage[]; persisted: TurnMessage[] };
+  /** The host's prefetched calls, once started (`runPrefetch`): awaited before the model's first step, and by a stop. */
+  let prefetching: Promise<Prefetched> | null = null;
 
   // ─── Stopping ───────────────────────────────────────────────────
   // The person's Stop, or a newer message superseding this turn, is kept by the
@@ -852,7 +861,9 @@ export async function runAgentTurn(
   /**
    * Runs one call of a tool: validation, quota, policy, approval, then the
    * tool. `approved` is set only for the call a redeemed approval token names,
-   * in the turn after the user's decision.
+   * in the turn after the user's decision. `prefetch` marks a call the host
+   * asked for at turn start (`input.prefetch`): one that would need approval
+   * is dropped instead of asked for, and its events say it was prefetched.
    */
   const executeCall = async (
     t: RegisteredTool,
@@ -860,14 +871,25 @@ export async function runAgentTurn(
     toolUseId: string,
     uiSlot: UISlot | undefined,
     approved?: ToolCallApproval,
+    mode?: { prefetch?: true },
   ): Promise<CallOutcome> => {
     const startMs = Date.now();
     const isUI = t.kind === 'ui';
     // A tool whose input speaks of the person (a look's question) is said to have been called, and no more.
     const shownInput = (value: unknown): unknown => (t.inputPrivate ? {} : value);
+    const prefetched = mode?.prefetch ? { prefetched: true } : {};
 
     // A stopped turn starts nothing more.
     if (stopState.reason()) return { text: resultText(stoppedNotRun(t.name)), ran: false };
+
+    // ── A speculative turn not yet taken ──
+    // Only a tool free of side effects runs before the call service takes the turn: any other
+    // waits for it, then runs on the path below, and never runs if the turn is cancelled first.
+    if (input.speculative && !isReadOnlyTool(t) && input.speculative.state() !== 'taken') {
+      log('info', 'agent:tool', 'Tool call waits until the turn is taken', { turnId, toolName: t.name });
+      const taken = await input.speculative.whenTaken(abortController.signal);
+      if (!taken || stopState.reason()) return { text: resultText(stoppedNotRun(t.name)), ran: false };
+    }
 
     /**
      * A call refused before its tool ran: invalid input, over its quota, or
@@ -1139,6 +1161,19 @@ export async function runAgentTurn(
     }
 
     // ── Approval ──
+    // A prefetched call is never asked for: it is dropped, nothing of it is recorded, and the model
+    // may still make it.
+    if ((requirement.required || policyRequiresApproval) && !approved && mode?.prefetch) {
+      if (!isUI) toolInvocationCounts.set(t.name, currentCount);
+      log('debug', 'agent:tool', 'Prefetched call dropped: it needs the person’s approval', { turnId, toolName: t.name });
+      return { text: '', ran: false, dropped: true };
+    }
+    // In a speculative turn, asking for approval reaches the person: a read-only call that needs it
+    // waits for the turn to be taken, as a write does.
+    if ((requirement.required || policyRequiresApproval) && !approved && input.speculative && input.speculative.state() !== 'taken') {
+      const taken = await input.speculative.whenTaken(abortController.signal);
+      if (!taken || stopState.reason()) return { text: resultText(stoppedNotRun(t.name)), ran: false };
+    }
     // Checked and set with no await in between, so of the calls in one
     // response exactly the first that needs approval stops the turn.
     // A call another one's approval is being prepared for waits to see whether that one is asked for.
@@ -1201,6 +1236,7 @@ export async function runAgentTurn(
       toolUseId,
       name: t.name,
       input: shownInput(callArgs),
+      ...prefetched,
       timestamp: startMs,
     });
 
@@ -1261,6 +1297,7 @@ export async function runAgentTurn(
       result: modelPayload,
       success: resultSuccess,
       durationMs,
+      ...prefetched,
       timestamp: Date.now(),
     });
 
@@ -1792,6 +1829,88 @@ export async function runAgentTurn(
   }
 
   /**
+   * The calls the host asked for at turn start (`input.prefetch`,
+   * tools/prefetch.ts), made at once and side by side, each through
+   * `executeCall` as a model's call is: validated, counted, judged by policy and
+   * the guards. A call to a tool the turn does not offer by name (a UI action,
+   * a choice, a trailer), one that would need approval, and, in a speculative
+   * turn, one to a tool that is not read-only, is dropped and logged; the model
+   * may still make it. What remains is one assistant message calling them all
+   * and their results, failures included, as the model would have made them.
+   */
+  async function runPrefetch(source: NonNullable<AgentTurnInput['prefetch']>): Promise<Prefetched> {
+    let asked: unknown;
+    try {
+      asked = await source;
+    } catch (err) {
+      log('warn', 'agent:tool', 'The host’s prefetchToolCalls failed; nothing was prefetched', { turnId, error: err instanceof Error ? err.message : String(err) });
+      return { messages: [], persisted: [] };
+    }
+    const { calls, refused } = readPrefetchCalls(asked);
+    if (refused.length > 0) log('warn', 'agent:tool', 'Some prefetched calls were not ones; they were left out', { turnId, refused });
+    const offered = hostTools(currentUI());
+    const runnable: Array<{ call: PrefetchToolCall; tool: RegisteredTool }> = [];
+    for (const call of calls) {
+      const tool = offered.find((t) => t.name === call.name);
+      const why = !tool
+        ? 'it is not one of the turn’s tools'
+        : tool.kind === 'ui'
+          ? 'it is a UI action'
+          : (USER_INPUT_TOOLS as readonly string[]).includes(tool.name)
+            ? 'it asks the person something'
+            : tool.trailer === true
+              ? 'it is written as a trailer'
+              : approvalRequirement(tool).required
+                ? 'it needs the person’s approval'
+                : input.speculative && !isReadOnlyTool(tool)
+                  ? 'the turn is speculative and the tool is not read-only'
+                  : null;
+      if (why) {
+        log('debug', 'agent:tool', 'Prefetched call dropped', { turnId, toolName: call.name, why });
+        continue;
+      }
+      runnable.push({ call, tool: tool! });
+    }
+    if (runnable.length === 0) return { messages: [], persisted: [] };
+    const made = await Promise.all(
+      runnable.map(async ({ call, tool }) => {
+        // An id of the provider's alphabet, like a model's own.
+        const toolCallId = `oui_prefetch_${randomUUID().replace(/-/g, '')}`;
+        const outcome = await executeCall(tool, call.input, toolCallId, undefined, undefined, { prefetch: true });
+        return { call, tool, toolCallId, outcome };
+      }),
+    );
+    // A call dropped for approval, or one the turn's stop came before, was never made.
+    const kept = made.filter((m) => !m.outcome.dropped && (m.outcome.ran || !stopState.reason()));
+    log('info', 'agent:tool', 'Prefetched calls made', {
+      turnId,
+      made: kept.map((m) => ({ toolName: m.tool.name, ran: m.outcome.ran })),
+      dropped: made.length - kept.length,
+    });
+    if (kept.length === 0) return { messages: [], persisted: [] };
+    const args = (value: unknown): Record<string, unknown> =>
+      value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+    return {
+      messages: [
+        { role: 'assistant', content: kept.map((m) => ({ type: 'tool-call' as const, toolCallId: m.toolCallId, toolName: m.tool.name, input: args(m.call.input) })) },
+        {
+          role: 'tool',
+          content: kept.map((m) => ({
+            type: 'tool-result' as const,
+            toolCallId: m.toolCallId,
+            toolName: m.tool.name,
+            output: toModelOutput({ toolCallId: m.toolCallId, output: m.outcome.text }),
+          })),
+        },
+      ],
+      persisted: [
+        { role: 'assistant', content: null, toolCalls: kept.map((m) => ({ id: m.toolCallId, name: m.tool.name, arguments: args(m.call.input) })) },
+        ...kept.map((m): TurnMessage => ({ role: 'tool', content: m.outcome.text, toolCallId: m.toolCallId, name: m.tool.name })),
+      ],
+    };
+  }
+
+  /**
    * The turn the person's tab started by itself, because work the assistant
    * started in an earlier turn finished after that turn had ended (the
    * payload's `resume`, resume/resumed-calls.ts).
@@ -2060,7 +2179,15 @@ export async function runAgentTurn(
   const stoppedBeforeStart = stopOf(abortController.signal);
   if (stoppedBeforeStart) return await finishStopped(stoppedBeforeStart, { expired: null, continued: null, resumed: null });
 
+  // ─── The calls the host asked for at turn start ────────────────
+  // Made now, while the rest of the prompt is built, and given to the model before its first step.
+  prefetching = input.prefetch !== undefined ? runPrefetch(input.prefetch) : null;
+
   // ─── The turn after an approval decision ────────────────
+  // In a speculative turn, the decision is redeemed only once the call service has taken the turn.
+  if (input.approval && input.speculative && input.speculative.state() !== 'taken' && !(await input.speculative.whenTaken(abortController.signal))) {
+    return await finishStopped(stopOf(abortController.signal) ?? new TurnStopped('superseded', Date.now()), { expired: null, continued: null, resumed: null });
+  }
   const continued = input.approval ? await continueApproval(input.approval) : null;
 
   // ─── The turn resumed after work that finished after its turn ────────────
@@ -2357,6 +2484,12 @@ export async function runAgentTurn(
       providerOptions: { ...(m.providerOptions ?? {}), ...cachePoint },
     }) as ModelMessage),
   ];
+
+  // The calls the host asked for are the turn's first: the model's first step reads their results.
+  const prefetched = prefetching ? await prefetching : null;
+  const stoppedPrefetching = stopOf(abortController.signal);
+  if (stoppedPrefetching) return await finishStopped(stoppedPrefetching, { expired, continued, resumed });
+  if (prefetched) messages.push(...prefetched.messages);
 
   type SegmentStep = Awaited<ReturnType<typeof streamText>['steps']>[number];
   const allSteps: SegmentStep[] = [];
@@ -2873,6 +3006,7 @@ export async function runAgentTurn(
     ...expired.persisted,
     ...(continued?.persisted ?? []),
     ...(resumed?.persisted ?? []),
+    ...(prefetched?.persisted ?? []),
     ...convertResponseToTurnMessages(
       {
         steps: withRepliesFromCards(
@@ -3012,11 +3146,25 @@ export async function runAgentTurn(
 
     // The mark carries no thinking: a model's thinking given back as text makes it decline the
     // rest of the conversation (`TurnStoppedMarker.findings`). What the turn found is in its calls' results.
+    // The calls the host asked for, made before the stop: their calls in flight end within the grace too.
+    let prefetchedOnStop: Prefetched | null = null;
+    if (prefetching) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      prefetchedOnStop = await Promise.race([
+        prefetching,
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), stopGraceMs + 500);
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+    }
+
     const marker: TurnStoppedMarker = { reason: stopped.reason, at: stopped.at };
     const newMessages: TurnMessage[] = [
       ...(earlier.expired?.persisted ?? []),
       ...(earlier.continued?.persisted ?? []),
       ...(earlier.resumed?.persisted ?? []),
+      ...(prefetchedOnStop?.persisted ?? []),
       ...stoppedTurnMessages({ steps: recordedSteps, calls: [...recordedCalls.values()], streamedText, marker }),
     ];
     const unsettled = [...recordedCalls.values()].filter((call) => call.text === null).map((call) => call.toolName);
