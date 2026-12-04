@@ -431,6 +431,9 @@ export interface AgentTurnResult {
     | 'deadline'
     // Every attempt at a step reached the output limit before it said or called anything.
     | 'output_limit'
+    // The model declined to continue (finish reason `content-filter`: Bedrock's `content_filtered`, the
+    // API's `refusal`). Its output was discarded and the person was told.
+    | 'refused'
     | 'complete'
     | 'error'
     | TurnStoppedReason;

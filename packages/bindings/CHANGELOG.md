@@ -1,5 +1,12 @@
 # @ouispec/bindings
 
+## 0.29.2
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/agent-events@0.58.0
+
 ## 0.29.0
 
 ### Minor Changes

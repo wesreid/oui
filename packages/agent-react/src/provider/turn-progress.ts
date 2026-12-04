@@ -45,7 +45,7 @@ export function turnEndOf(turnId: string | null, ended: { endReason?: TurnEndRea
   // Stopped by the person, by a newer message, or by a person on the staff taking the conversation over: nothing to report.
   if (ended.stopReason === 'user_stop' || ended.stopReason === 'superseded' || ended.stopReason === 'taken_over') return null;
   if (ended.stopReason === 'deadline') return { turnId, kind: 'problem', reason: 'deadline', at: now };
-  if (ended.endReason === 'output_limit' || ended.endReason === 'step_count') return { turnId, kind: 'problem', reason: ended.endReason, at: now };
+  if (ended.endReason === 'output_limit' || ended.endReason === 'refused' || ended.endReason === 'step_count') return { turnId, kind: 'problem', reason: ended.endReason, at: now };
   return { turnId, kind: 'done', ...(ended.endReason ? { reason: ended.endReason } : {}), at: now };
 }
 

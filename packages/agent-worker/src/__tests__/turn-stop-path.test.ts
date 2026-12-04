@@ -9,7 +9,7 @@
  * read after an abort.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AGENT_SOCKET_EVENTS, turnStoppedFindingsNote, turnStoppedNote, type TurnStopRecord } from '@ouispec/agent-core';
+import { AGENT_SOCKET_EVENTS, turnStoppedNote, turnStoppedResultsNote, type TurnStopRecord } from '@ouispec/agent-core';
 import type { AgentTurnInput, AgentWorkerConfig, TurnHistoryMessage, TurnMessage } from '../types.js';
 import type { RegisteredTool } from '../tools/types.js';
 import { createToolRegistry } from '../tools/types.js';
@@ -509,7 +509,10 @@ describe('a turn stopped as it asked for an approval', () => {
 });
 
 describe('a turn a newer message supersedes, while it is still working out what it found', () => {
-  it('keeps what it had worked out and not yet said with its mark, its thinking blocks a paragraph apart', async () => {
+  // A model's thinking given back as text makes Claude decline every later call of the conversation
+  // (Bedrock `content_filtered`): on dev, 2026-12-04, one superseded turn's thinking left a chat that
+  // answered nothing to four more messages. What the turn found is kept as its calls' results.
+  it('keeps its calls and their results, and none of its thinking, with its mark', async () => {
     const stop = stopSource();
     const find: RegisteredTool = {
       name: 'search_capabilities',
@@ -528,33 +531,13 @@ describe('a turn a newer message supersedes, while it is still working out what 
       await api.aborted;
     };
     const { stored, storedAs } = await run({ stop, tools: [find] });
-    const findings =
-      'The person wants their gallery images named. Let me search for a rename.\n\n' +
-      'The only rename acts on asset images, not the 35 gallery images: I should say plainly that the gallery has no rename';
-    const marker = { reason: 'superseded', at: 1_700_000_000_000, findings };
-    // The call and its result are kept as they were; the mark carries what the turn had not yet said.
+    const marker = { reason: 'superseded', at: 1_700_000_000_000 };
     expect(stored).toEqual([
       { role: 'assistant', content: null, toolCalls: [{ id: 'call-find', name: 'search_capabilities', arguments: { query: 'rename image' } }], stopped: marker },
       { role: 'tool', content: JSON.stringify({ results: [{ tool: 'assets_images_rename', actsOn: 'an asset image' }] }), toolCallId: 'call-find', name: 'search_capabilities' },
     ]);
     expect(storedAs).toEqual(marker);
-  });
-
-  it('keeps the end of a long thinking, where its conclusions are, from a sentence’s start', async () => {
-    const stop = stopSource();
-    const early = 'An early guess about the layers that later steps overturned. '.repeat(60);
-    script = async function* (api) {
-      // It thinks before it says anything: no reply text.
-      yield '';
-      await api.think(early, 'So the gallery has no rename. I will tell the person.');
-      setTimeout(() => stop.fire('superseded'), 5);
-      await api.aborted;
-    };
-    const { storedAs } = await run({ stop });
-    const findings = (storedAs as { findings: string }).findings;
-    expect(findings.length).toBeLessThanOrEqual(1_501);
-    expect(findings.startsWith('…An early guess')).toBe(true);
-    expect(findings.endsWith('So the gallery has no rename. I will tell the person.')).toBe(true);
+    expect(JSON.stringify(stored)).not.toContain('gallery images');
   });
 });
 
@@ -578,27 +561,33 @@ describe('a later turn, reading a stopped turn in its history', () => {
     expect(textOf(said()[0])).toEqual([`I renamed the draft. Next I will \n\n${turnStoppedNote(MARKER)}`]);
   });
 
-  it('is told what the stopped turn had worked out, after the line that says it was stopped', async () => {
+  it('is told its calls’ results are what it had found, and never given its thinking, whatever the marker holds', async () => {
     script = async function* (api) {
       yield 'Understood.';
       await api.step('Understood.');
     };
-    const findings = 'The only rename acts on asset images, not the gallery images: the gallery has no rename.';
+    // A marker stored by agent SDK 0.50 to 0.57 carries the turn's thinking as `findings`.
+    const findings = 'The user is frustrated that only take 1 was kept. I could choose each candidate in turn and keep it. I should do that.';
     const stopped = { reason: 'superseded', at: 2, findings } as const;
     await run({
       stop: stopSource(),
       history: [
-        { role: 'user', content: 'Name all these untitled images.' },
-        { role: 'assistant', content: 'Let me see how images are named.', stopped },
-        { role: 'user', content: 'what??' },
+        { role: 'user', content: 'Keep all four takes.' },
+        { role: 'assistant', content: 'You’re right: only take 1 was kept.', tool_calls: [{ id: 'call-new', name: 'voices_design_new', arguments: {} }] },
+        { role: 'tool', content: '{"ok":true}', tool_call_id: 'call-new', name: 'voices_design_new' },
+        { role: 'assistant', content: null, tool_calls: [{ id: 'call-go', name: 'projects_new_in_continue', arguments: {} }], stopped },
+        { role: 'tool', content: '{"ok":true}', tool_call_id: 'call-go', name: 'projects_new_in_continue' },
+        { role: 'user', content: 'so you need to redo the georgia woman' },
+        // A turn stopped before it called anything has no results to point at.
         { role: 'assistant', content: null, stopped: { reason: 'superseded', at: 3 } },
       ],
     });
     expect(said().map(textOf)).toEqual([
-      [`Let me see how images are named.\n\n${turnStoppedNote(stopped)}\n\n${turnStoppedFindingsNote(findings)}`],
+      ['You’re right: only take 1 was kept.'],
+      [`${turnStoppedNote(stopped)}\n\n${turnStoppedResultsNote()}`],
       [turnStoppedNote({ reason: 'superseded' })],
     ]);
-    expect(turnStoppedFindingsNote(findings)).toContain(findings);
+    expect(JSON.stringify(lastOpts!.messages)).not.toContain('frustrated');
   });
 
   it('reads a marker-only message as the marker’s line, once, and never as an empty text block', async () => {

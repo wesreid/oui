@@ -1,3 +1,3 @@
 // Written by scripts/write-version.mjs from package.json. Not committed.
 export const SDK_PACKAGE = "@ouispec/agent-react";
-export const SDK_VERSION = "0.57.0";
+export const SDK_VERSION = "0.58.0";

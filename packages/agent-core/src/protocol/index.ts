@@ -183,8 +183,19 @@ export interface ReasoningEvent {
   turnId: string;
 }
 
-/** How a turn that ended by itself ended (`DoneEvent.endReason`). */
-export type TurnEndReason = 'complete' | 'present_options' | 'awaiting_approval' | 'time_limit' | 'output_limit' | 'step_count';
+/**
+ * How a turn that ended by itself ended (`DoneEvent.endReason`). `refused`: the
+ * model declined to continue the conversation (a provider's safety filter), and
+ * the person was told so.
+ */
+export type TurnEndReason =
+  | 'complete'
+  | 'present_options'
+  | 'awaiting_approval'
+  | 'time_limit'
+  | 'output_limit'
+  | 'refused'
+  | 'step_count';
 
 export const TURN_END_REASONS: readonly TurnEndReason[] = [
   'complete',
@@ -192,6 +203,7 @@ export const TURN_END_REASONS: readonly TurnEndReason[] = [
   'awaiting_approval',
   'time_limit',
   'output_limit',
+  'refused',
   'step_count',
 ];
 

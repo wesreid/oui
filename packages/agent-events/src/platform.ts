@@ -168,9 +168,9 @@ export const PLATFORM_EVENTS: EventDeclarationDocument = {
         },
         endReason: {
           type: 'string',
-          enum: ['complete', 'present_options', 'awaiting_approval', 'time_limit', 'output_limit', 'step_count'],
+          enum: ['complete', 'present_options', 'awaiting_approval', 'time_limit', 'output_limit', 'refused', 'step_count'],
           description:
-            'How a turn that ended by itself ended: it answered, it asked the person to choose or approve, it handed back for time, it was cut off at the output limit, or it used every step.',
+            'How a turn that ended by itself ended: it answered, it asked the person to choose or approve, it handed back for time, it was cut off at the output limit, the model declined to continue (a safety filter), or it used every step.',
         },
       },
       [],
