@@ -46,6 +46,11 @@ export const MAX_MESSAGE_INPUT_LANGUAGE_CHARS = 16;
  * the recogniser did not measure is absent, never guessed.
  */
 export interface MessageInputConfidence {
+  /**
+   * The language the recogniser heard this message in, as a BCP 47 tag ("es"),
+   * whatever the language the call is in. Absent when it did not say.
+   */
+  language?: string;
   /** How sure the recogniser was of the language it heard, 0–1. */
   languageProbability?: number;
   /** The highest probability, 0–1, that a stretch of the audio held no speech at all. */
@@ -163,8 +168,11 @@ export const MAX_MESSAGE_INPUT_SECONDS = 3_600;
  */
 export const MIN_MESSAGE_INPUT_AVG_LOGPROB = -100;
 
-/** Each confidence field, and the closed range its number must fall in to be kept. */
-const CONFIDENCE_RANGES: Record<keyof MessageInputConfidence, readonly [number, number]> = {
+/** The confidence's numbers. */
+type MessageInputConfidenceNumber = Exclude<keyof MessageInputConfidence, 'language'>;
+
+/** Each confidence number, and the closed range it must fall in to be kept. */
+const CONFIDENCE_RANGES: Record<MessageInputConfidenceNumber, readonly [number, number]> = {
   languageProbability: [0, 1],
   noSpeechProb: [0, 1],
   avgLogprob: [MIN_MESSAGE_INPUT_AVG_LOGPROB, 0],
@@ -193,14 +201,17 @@ function oneOf<T extends string>(value: unknown, known: readonly T[]): T | undef
 }
 
 /**
- * `value` as a message's confidence, or null when it holds none: each field is
- * kept only as a finite number in its range, anything else is left out, and an
+ * `value` as a message's confidence, or null when it holds none: the language
+ * heard is kept only as a language tag (`readMessageInputLanguage`), each number
+ * only as a finite number in its range, anything else is left out, and an
  * object with nothing left is null.
  */
 export function readMessageInputConfidence(value: unknown): MessageInputConfidence | null {
   if (!isRecord(value)) return null;
   const kept: MessageInputConfidence = {};
-  for (const [key, [min, max]] of Object.entries(CONFIDENCE_RANGES) as [keyof MessageInputConfidence, readonly [number, number]][]) {
+  const language = readMessageInputLanguage(value.language);
+  if (language) kept.language = language;
+  for (const [key, [min, max]] of Object.entries(CONFIDENCE_RANGES) as [MessageInputConfidenceNumber, readonly [number, number]][]) {
     const n = value[key];
     if (inRange(n, min, max)) kept[key] = n;
   }

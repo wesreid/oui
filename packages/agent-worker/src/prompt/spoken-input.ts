@@ -72,10 +72,15 @@ export function recognitionDoubted(confidence: MessageInputConfidence | undefine
   );
 }
 
-/** What the model is told about a spoken message: one line. */
+/**
+ * What the model is told about a spoken message: one line. The language named is
+ * the one the recogniser heard this message in (`confidence.language`), else the
+ * call's (`language`).
+ */
 export function spokenInputText(input: MessageInput): string {
-  const name = input.language ? languageName(input.language) : null;
-  const language = input.language ? ` The language detected was ${name ? `${name} (${input.language})` : input.language}.` : '';
+  const heard = input.confidence?.language ?? input.language;
+  const name = heard ? languageName(heard) : null;
+  const language = heard ? ` The language detected was ${name ? `${name} (${heard})` : heard}.` : '';
   const doubt = recognitionDoubted(input.confidence)
     ? ' Speech recognition was unsure it heard words at all, so this message may be background noise rather than the user speaking: ' +
       'if it does not fit the conversation, do not act on it; ask the user to say it again.'

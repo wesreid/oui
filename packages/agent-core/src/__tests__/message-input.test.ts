@@ -131,6 +131,19 @@ describe('readMessageInput', () => {
 });
 
 describe('readMessageInputConfidence', () => {
+  it('keeps the language the recogniser heard, as a language tag', () => {
+    // A Spanish turn on a call that opened in English (Closure's gateway, 2026-12-15).
+    expect(readMessageInput({ mode: 'voice', language: 'en', confidence: { language: 'es', languageProbability: 0.9985, audioSeconds: 4.65 } })).toEqual({
+      mode: 'voice',
+      language: 'en',
+      confidence: { language: 'es', languageProbability: 0.9985, audioSeconds: 4.65 },
+    });
+    expect(readMessageInputConfidence({ language: 'pt-br' })).toEqual({ language: 'pt-BR' });
+    for (const language of ['Spanish', '', 'e', 'es-', 7, null, 'x'.repeat(200)]) {
+      expect(readMessageInputConfidence({ language, audioSeconds: 2 })).toEqual({ audioSeconds: 2 });
+    }
+  });
+
   it('keeps each number in its range and leaves out the rest', () => {
     expect(
       readMessageInputConfidence({

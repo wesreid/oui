@@ -1,5 +1,11 @@
 # @ouispec/agent-core
 
+## 0.61.0
+
+### Minor Changes
+
+- A spoken message says the language it was heard in: `MessageInputConfidence.language`, a language tag kept by `readMessageInputConfidence` (through `readMessageInputLanguage`), so a live call's turn keeps the language its call service heard, whatever the call's own `language`. `@ouispec/agent-worker` reads it on every live-call turn and tells the model it as the language detected, else the call's.
+
 ## 0.58.0
 
 ### Minor Changes

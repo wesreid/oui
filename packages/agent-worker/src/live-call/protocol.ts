@@ -16,8 +16,8 @@
  *
  * `input` is `{ mode: 'voice', language?, confidence?, endOfTurn? }` for what
  * the person said, `confidence` being how sure the call service's speech
- * recogniser was (`{ languageProbability?, noSpeechProb?, avgLogprob?,
- * voicedSeconds?, audioSeconds? }`) and `endOfTurn` how the call service
+ * recogniser was and the language it heard (`{ language?, languageProbability?,
+ * noSpeechProb?, avgLogprob?, voicedSeconds?, audioSeconds? }`) and `endOfTurn` how the call service
  * decided the person had finished (`{ probability?, threshold?, mode?,
  * decidedBy?, silenceMs?, held?, holds?, reopened?, provisional?,
  * speculative?, signals? }`), and `{ mode: 'text' }` for what they typed
