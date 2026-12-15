@@ -1,5 +1,12 @@
 # @ouispec/agent-react
 
+## 0.61.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/agent-core@0.61.0
+
 ## 0.58.0
 
 ### Minor Changes

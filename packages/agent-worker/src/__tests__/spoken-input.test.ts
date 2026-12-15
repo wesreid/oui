@@ -24,6 +24,10 @@ describe('spokenInputText', () => {
   it('says the message was spoken and machine-transcribed, names the language, and asks rather than guess', () => {
     expect(spokenInputText({ mode: 'voice', language: 'fr' })).toBe(SPOKEN_FRENCH);
     expect(spokenInputText({ mode: 'voice', language: 'pt-BR' })).toContain('The language detected was Brazilian Portuguese (pt-BR).');
+    // The language heard in this message, when the call service says, over the call's.
+    expect(spokenInputText({ mode: 'voice', language: 'en', confidence: { language: 'es', languageProbability: 0.99 } })).toContain(
+      'The language detected was Spanish (es).',
+    );
   });
 
   it('is one line', () => {
