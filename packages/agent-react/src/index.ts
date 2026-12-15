@@ -10,6 +10,15 @@ export type { ComposerAttachment, ComposerAttachmentsState, NotSentReason } from
 // A person on the staff takes a conversation over and hands it back: the staff console's side.
 export { useStaffConversation } from './staff/useStaffConversation.js';
 export type { StaffConversationState } from './staff/useStaffConversation.js';
+// Where the conversation is shown (the middle of a page, beside it), moved between places without losing it.
+export {
+  AgentPresentationProvider,
+  AgentPortal,
+  AgentSlot,
+  useAgentPresentation,
+  useAgentPlaceChange,
+} from './presentation/AgentPresentation.js';
+export type { AgentPresentationValue, AgentPresentationProviderProps, AgentSlotProps } from './presentation/AgentPresentation.js';
 // Approvals: the card where the person approves an irreversible call.
 export { ApprovalCard } from './approvals/ApprovalCard.js';
 export type {
