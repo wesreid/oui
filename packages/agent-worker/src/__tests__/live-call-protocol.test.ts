@@ -16,6 +16,7 @@ import {
   readLiveCallTurnRequest,
   type LiveCallRequestReading,
 } from '../live-call/protocol.js';
+import { LIVE_CALL_SPEAK_KEY, LIVE_CALL_SPEAK_NOW_KEY } from '../index.js';
 
 /** A spoken question on a dealer's call, as the call service sends it. */
 const SPOKEN = {
@@ -296,10 +297,29 @@ describe('a line of the host’s own, shown one way and said another', () => {
   });
 
   it('refuses anything else, naming what it is', () => {
-    for (const bad of [7, true, ['Hello.'], { speak: 'Hello.' }, { text: 7 }, { text: 'Hello.', speak: 7 }]) {
+    for (const bad of [7, true, ['Hello.'], { speak: 'Hello.' }, { text: 7 }, { text: 'Hello.', speak: 7 }, { text: 'Okay.', speakNow: 'yes' }, { text: 'Okay.', speakNow: 1 }]) {
       expect(() => readLiveCallLine(bad, 'the opening’s greeting')).toThrow(
-        /the opening’s greeting must be a string or \{ text: string, speak\?: string \}/,
+        /the opening’s greeting must be a string or \{ text: string, speak\?: string, speakNow\?: boolean \}/,
       );
     }
+  });
+});
+
+describe('a line of the host’s own, spoken now', () => {
+  it('keeps speakNow only when it is true, beside its words and its spoken form', () => {
+    expect(readLiveCallLine({ text: ' Okay. ', speakNow: true }, 'holdingLine')).toEqual({ text: 'Okay.', speakNow: true });
+    expect(readLiveCallLine({ text: 'It is $26,795.', speak: 'It is twenty-six seven ninety-five.', speakNow: true }, 'holdingLine')).toEqual({
+      text: 'It is $26,795.',
+      speak: 'It is twenty-six seven ninety-five.',
+      speakNow: true,
+    });
+    expect(readLiveCallLine({ text: 'Okay.', speakNow: false }, 'holdingLine')).toEqual({ text: 'Okay.' });
+    // A line with nothing to show or say is none, flagged or not.
+    expect(readLiveCallLine({ text: '  ', speakNow: true }, 'holdingLine')).toBeNull();
+  });
+
+  it('is exported under the key a host sets on its tokens', () => {
+    expect(LIVE_CALL_SPEAK_NOW_KEY).toBe('speakNow');
+    expect(LIVE_CALL_SPEAK_KEY).toBe('speak');
   });
 });
