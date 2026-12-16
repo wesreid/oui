@@ -276,6 +276,7 @@ export {
   LIVE_CALL_LIMITS,
   LIVE_CALL_ERROR_MESSAGES,
   LIVE_CALL_SPEAK_KEY,
+  LIVE_CALL_SPEAK_NOW_KEY,
   readLiveCallLine,
   readLiveCallTurnTaken,
   isLiveCallTurnTaken,

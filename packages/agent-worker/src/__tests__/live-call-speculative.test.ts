@@ -15,8 +15,9 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_SOCKET_EVENTS } from '@ouispec/agent-core';
-import { createAgentTurnRunner } from '../runtime/turn-runner.js';
+import { createAgentTurnRunner, type AgentTurnRunner } from '../runtime/turn-runner.js';
 import { createLiveCallTurnHandler, type LiveCallDiscardedTurn, type LiveCallTurnHandler, type LiveCallTurnOptions } from '../live-call/handler.js';
+import { LIVE_CALL_SPEAK_NOW_KEY } from '../live-call/protocol.js';
 import { stopClient } from './support/note-turn.js';
 import { scriptedOpenAIWire, type WireReply } from './support/provider-wire.js';
 import type { AgentRuntimeConfig } from '../runtime/types.js';
@@ -105,6 +106,8 @@ async function mount(
     runtime?: Partial<AgentRuntimeConfig<object>>;
     hold?: (index: number, signal: AbortSignal) => Promise<void>;
     tools?: (calls: Product['calls']) => RegisteredTool[];
+    /** The host's wrapper around its runner, as a host that marks its calls' words has. */
+    wrapRunner?: (runner: AgentTurnRunner) => AgentTurnRunner;
   } = {},
 ): Promise<Product> {
   const provider = scriptedOpenAIWire(replies, options.hold ? { hold: options.hold } : {});
@@ -168,8 +171,9 @@ async function mount(
     uiActions: { channel: { request: async () => ({ success: false, error: 'not used' }) } as never },
     ...options.runtime,
   };
+  const runner = createAgentTurnRunner(config);
   const handler = createLiveCallTurnHandler({
-    runner: createAgentTurnRunner(config),
+    runner: options.wrapRunner ? options.wrapRunner(runner) : runner,
     credential: CREDENTIAL,
     resolveTurn: (request) => {
       product.timeline.push(`resolve:${request.turnId}`);
@@ -466,6 +470,84 @@ describe('a speculative turn', () => {
       expect(product.discards.map((d) => d.turnId)).toEqual(['t-1']);
       expect(ofTurn(product, 't-1')).toEqual([]);
       expect(product.stored.has('t-1')).toBe(false);
+    });
+
+    it('streams a piece the host marked speakNow with its mark before the turn is taken, and the answer after the take with its own', async () => {
+      // The host marks each piece that ends a sentence, so a short acknowledgement is said the moment the call service lets it go.
+      const marking = (runner: AgentTurnRunner): AgentTurnRunner => ({
+        model: runner.model,
+        logger: runner.logger,
+        reply: (payload, text, host) => runner.reply(payload, text, host),
+        run: (payload, host = {}) => {
+          const observe = host.observe;
+          return runner.run(payload, {
+            ...host,
+            ...(observe
+              ? {
+                  observe: (event, data) => {
+                    const text = (data as { text?: unknown }).text;
+                    const ends = event === AGENT_SOCKET_EVENTS.TOKEN && typeof text === 'string' && /[.!?]\s*$/.test(text);
+                    observe(event, ends ? { ...(data as Record<string, unknown>), [LIVE_CALL_SPEAK_NOW_KEY]: true } : data);
+                  },
+                }
+              : {}),
+          });
+        },
+      });
+      const product = await mount([{ text: ['Okay. '], toolCalls: [HOLD] }, { text: ['It is yours until tomorrow.'] }], { wrapRunner: marking });
+      const res = await fetch(product.url, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${CREDENTIAL}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: 's-1',
+          clientRef: 'ref-1',
+          turnId: 't-1',
+          kind: 'message',
+          text: 'Can you hold the blue one for me?',
+          input: { mode: 'voice', language: 'en-US', endOfTurn: SPECULATIVE_END },
+          output: { mode: 'voice' },
+        }),
+      });
+      // The stream, read as it comes: what arrived before the notice, then the rest.
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let buffered = '';
+      const received: Array<{ event: string; data: Record<string, unknown> }> = [];
+      const pump = (async () => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) return;
+          buffered += decoder.decode(value, { stream: true });
+          let cut: number;
+          while ((cut = buffered.indexOf('\n\n')) >= 0) {
+            const block = buffered.slice(0, cut);
+            buffered = buffered.slice(cut + 2);
+            if (!block.startsWith('event: ')) continue;
+            const [event, data] = block.split('\n');
+            received.push({ event: event.slice('event: '.length), data: JSON.parse(data.slice('data: '.length)) });
+          }
+        }
+      })();
+
+      // Held: the hold waits for the notice, but the acknowledgement is already on the stream, marked.
+      await vi.waitFor(() => expect(received.filter((e) => e.event === 'text')).toEqual([{ event: 'text', data: { text: 'Okay. ', speakNow: true } }]));
+      await settle();
+      expect(product.calls.hold).toEqual([]);
+      expect(ofTurn(product, 't-1')).toEqual([]);
+
+      expect((await taken(product, 't-1')).status).toBe(204);
+      await pump;
+      expect(product.calls.hold).toEqual([{ stock: 'T1234' }]);
+      expect(received.filter((e) => e.event === 'text').map((e) => e.data)).toEqual([
+        { text: 'Okay. ', speakNow: true },
+        { text: '\n\nIt is yours until tomorrow.', speakNow: true },
+      ]);
+      expect(received.at(-1)).toEqual({ event: 'done', data: { stopReason: 'complete' } });
+      // The room, given what it held once taken, reads the turn's words as written: the mark is the call's stream's alone.
+      await vi.waitFor(() => expect(product.timeline).toContain('turnEnd:t-1'));
+      const tokens = ofTurn(product, 't-1').filter((e) => e.event === AGENT_SOCKET_EVENTS.TOKEN);
+      expect(tokens.map((e) => e.data.text).join('')).toContain('Okay.');
+      for (const token of tokens) expect(token.data).not.toHaveProperty(LIVE_CALL_SPEAK_NOW_KEY);
     });
 
     it('waits for a tool declared readOnly: false whatever its effect, and runs one declared readOnly: true', async () => {

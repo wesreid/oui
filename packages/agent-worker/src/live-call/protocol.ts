@@ -101,7 +101,7 @@
  *
  * and the answer is `200 text/event-stream`:
  *
- *   event: text       data: { "text": "…", "speak"?: "…" }                          the reply, piece by piece
+ *   event: text       data: { "text": "…", "speak"?: "…", "speakNow"?: true }       the reply, piece by piece
  *   event: readback   data: { "approvalId", "text", "speak"?, "expiresAt" }         an approval's readback, verbatim
  *   event: done       data: { "stopReason"?: "…" }                                  the turn is over
  *   event: error      data: { "code": "…", "message": "…" }                         the turn failed
@@ -129,6 +129,15 @@
  * together. `speak: ""` shows a piece and says nothing of it (a stock number
  * on screen); `text: ""` with `speak` says a piece and shows nothing (a
  * direction of the voice's own). A piece blank in both is no reply.
+ *
+ * **Spoken now.** `speakNow: true` on a piece has the call service speak
+ * every complete sentence sent so far, that piece's included, at once,
+ * however short, instead of holding the reply's first words until they are
+ * long enough to stand alone or the stream pauses. It is for a short first
+ * line ("Okay.", "Got it.") that would otherwise wait for the next sentence.
+ * What follows starts the speech again from its own first sentence; an
+ * unfinished sentence still waits for its end. Only `true` is sent: a piece
+ * without it is spoken as before.
  */
 import { readMessageInput, readReplyOutput, type MessageInput, type ReplyOutput } from '@ouispec/agent-core';
 import { VISION_LIMITS, readTurnVision, type TurnVision } from '../prompt/vision.js';
@@ -252,27 +261,41 @@ export interface LiveCallTurnRequest {
 /**
  * A piece of a reply as it is shown (`text`) and, when the voice says it
  * otherwise, as it is said (`speak`). Without `speak` the voice says `text`.
+ * `speakNow: true` has it spoken at once ("Spoken now" in the file's comment).
  * See the file's comment for how pieces join.
+ *
+ * It is the call service's `text` event, field for field (Closure's
+ * `ClientBrainText`, `@closurestudio/realtime-contracts` 0.51.0), declared here
+ * without depending on it: that package is private to Closure's registry, and
+ * this one is public.
  */
 export interface LiveCallSpokenText {
   /** As people read it: captions, transcript, every copy a person sees. */
   text: string;
   /** As the voice says it, voice directions included. Absent: `text` is said. */
   speak?: string;
+  /**
+   * Speak every complete sentence sent so far, this piece's included, at once,
+   * however short. Only ever `true` on the wire; absent, the piece is spoken
+   * as before.
+   */
+  speakNow?: boolean;
 }
 
 /**
  * A line of the host's own that the call says (an opening's greeting, a
  * holding line): its words, or its shown and spoken forms
- * (`{ text: 'One moment while I check the 2020 Highlander.', speak: 'One moment while I check the twenty-twenty Highlander.' }`).
+ * (`{ text: 'One moment while I check the 2020 Highlander.', speak: 'One moment while I check the twenty-twenty Highlander.' }`),
+ * with `speakNow: true` to have it spoken at once.
  */
 export type LiveCallLine = string | LiveCallSpokenText;
 
 /**
  * `line` as a piece to send: trimmed, with `speak` kept only where it says
- * something other than `text`. Null when there is nothing to show or say
- * (null, undefined, blank). What is neither a string nor `{ text: string,
- * speak?: string }` is refused, naming `what`.
+ * something other than `text`, and `speakNow` only when it is `true`. Null
+ * when there is nothing to show or say (null, undefined, blank). What is
+ * neither a string nor `{ text: string, speak?: string, speakNow?: boolean }`
+ * is refused, naming `what`.
  */
 export function readLiveCallLine(line: unknown, what: string): LiveCallSpokenText | null {
   if (line === null || line === undefined) return null;
@@ -282,14 +305,19 @@ export function readLiveCallLine(line: unknown, what: string): LiveCallSpokenTex
     typeof line !== 'object' ||
     Array.isArray(line) ||
     typeof piece.text !== 'string' ||
-    (piece.speak !== undefined && typeof piece.speak !== 'string')
+    (piece.speak !== undefined && typeof piece.speak !== 'string') ||
+    (piece.speakNow !== undefined && typeof piece.speakNow !== 'boolean')
   ) {
-    throw new Error(`[agent-sdk] ${what} must be a string or { text: string, speak?: string }`);
+    throw new Error(`[agent-sdk] ${what} must be a string or { text: string, speak?: string, speakNow?: boolean }`);
   }
   const text = piece.text.trim();
   const speak = piece.speak?.trim();
   if (!text && !speak) return null;
-  return speak === undefined || speak === text ? { text } : { text, speak };
+  return {
+    text,
+    ...(speak === undefined || speak === text ? {} : { speak }),
+    ...(piece.speakNow === true ? { speakNow: true } : {}),
+  };
 }
 
 /**
@@ -300,11 +328,22 @@ export function readLiveCallLine(line: unknown, what: string): LiveCallSpokenTex
  */
 export const LIVE_CALL_SPEAK_KEY = 'speak';
 
+/**
+ * The key a turn's `agent:token` event carries `true` under when its piece is
+ * to be spoken at once, for a host that marks one (its runner's `observe` adds
+ * it beside `text`, as it adds `speak`). The live-call handler sends it as the
+ * `text` event's `speakNow`, only when it is `true`; a value that is not a
+ * boolean is read past, as a `speak` that is not a string is. The room and
+ * every other reader of the event read past it.
+ */
+export const LIVE_CALL_SPEAK_NOW_KEY = 'speakNow';
+
 /** The events of a live-call turn's response stream. */
 export interface LiveCallStreamEvents {
   /**
    * A piece of the reply: `text` as it is shown, `speak` (when present) as it
-   * is said. Pieces are concatenated in order, each stream on its own.
+   * is said, and `speakNow: true` when what has been sent so far is to be
+   * spoken at once. Pieces are concatenated in order, each stream on its own.
    */
   text: LiveCallSpokenText;
   /**

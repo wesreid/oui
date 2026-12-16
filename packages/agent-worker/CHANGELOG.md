@@ -1,5 +1,16 @@
 # @ouispec/agent-worker
 
+## 0.62.0
+
+### Minor Changes
+
+- A live call's reply can be spoken now: `speakNow: true` on a `text` event has the call service speak every complete sentence sent so far, that piece's included, at once, however short, instead of holding the reply's first words until they are long enough to stand alone or the stream pauses (for a short first line such as "Okay." before a lookup).
+
+  - A host marks a piece by adding `speakNow: true` (`LIVE_CALL_SPEAK_NOW_KEY`, new) beside `text` on the `agent:token` events its runner's `observe` passes on, as it adds `speak`, or returns `{ text, speak?, speakNow: true }` from `opening` and `holdingLine`.
+  - Only `true` is sent; `false`, absent or a value that is not a boolean on a token sends nothing. `opening`, `holdingLine` and `readLiveCallLine` refuse a `speakNow` that is not a boolean, as they refuse a `speak` that is not a string.
+  - The mark travels with its piece: with `speak: 'all'`, on the `text` event its token became; with `final-round`, a round sent as one piece carries it when any of its pieces did, and a holding line carries its own. In a speculative turn each piece reaches the call service at once with its mark, so what the call service releases at the take keeps it.
+  - `LiveCallSpokenText` (the `text` event, and the line `opening` and `holdingLine` return) gains `speakNow?: boolean`, field for field the call service's `text` event, declared here without depending on Closure's private contracts package. The room, the store and every other reader of the turn never see it.
+
 ## 0.61.0
 
 ### Minor Changes

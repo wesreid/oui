@@ -80,6 +80,12 @@
  * `spokenReadback`. The stream then carries both, and the call service shows
  * `text` and says `speak`. A piece without one is said as written.
  *
+ * When it is said can be the host's too: a piece whose `agent:token` event
+ * carries `speakNow: true` (`LIVE_CALL_SPEAK_NOW_KEY`), or a line returned as
+ * `{ text, speakNow: true }`, has the call service speak every complete
+ * sentence sent so far at once, however short (a quick "Okay." before a
+ * lookup), instead of holding the reply's first words.
+ *
  * A host can take turns early (`speculativeTurns`): the call
  * service then sends a turn as soon as it thinks the person has finished
  * (`input.endOfTurn.speculative`), and the model starts at once. Until the call
@@ -122,6 +128,7 @@ import { DEFAULT_KEEP_ALIVE_MS, openLiveCallEventStream, type LiveCallEventStrea
 import {
   LIVE_CALL_GLANCE_MESSAGE,
   LIVE_CALL_SPEAK_KEY,
+  LIVE_CALL_SPEAK_NOW_KEY,
   liveCallCaptureMessage,
   liveCallDeviceMessage,
   liveCallError,
@@ -258,7 +265,8 @@ export interface LiveCallTurnOptions {
    * A greeting for an `opening` turn from the product's template, instead of
    * the model's: the turn's reply is this text, streamed and stored as the
    * model's would be. `{ text, speak }` shows and stores `text` and has the
-   * voice say `speak`. Null, undefined or blank lets the model greet. What it
+   * voice say `speak`; `speakNow: true` has it said at once, however short.
+   * Null, undefined or blank lets the model greet. What it
    * throws, or answers that is not a line, fails the turn (`error` event); the
    * model does not greet instead.
    */
@@ -282,7 +290,8 @@ export interface LiveCallTurnOptions {
    * With `speak: 'final-round'`: a line of your own spoken once, as the
    * turn's first tool starts, so the caller does not wait in silence ("One
    * moment while I check."). `{ text, speak }` shows `text` and has the voice
-   * say `speak`. A function is given the request (its `input.language`) and
+   * say `speak`; `speakNow: true` has it said at once, without waiting for the
+   * round after it. A function is given the request (its `input.language`) and
    * the target, once per turn; null, undefined or blank says nothing. What it
    * throws, or answers that is not a line, fails the turn. Not used with
    * `all`, where the model's own words before a tool call are spoken.
@@ -469,7 +478,7 @@ export function liveCallRoute(
     try {
       readLiveCallLine(options.holdingLine, 'holdingLine');
     } catch {
-      throw new Error('[agent-sdk] holdingLine must be a string, { text: string, speak?: string } or a function');
+      throw new Error('[agent-sdk] holdingLine must be a string, { text: string, speak?: string, speakNow?: boolean } or a function');
     }
   }
   if (options.speculativeTurns !== undefined && typeof options.speculativeTurns !== 'boolean') {
@@ -931,28 +940,41 @@ export const LIVE_CALL_CHANNEL = 'live-call';
 /**
  * The observer for a reply the host wrote itself (an opening's greeting): the
  * runtime streams and stores its `text`, and its token reaches the stream with
- * the line's spoken form beside it.
+ * the line's spoken form and its `speakNow` beside it.
  */
 function spokenAs(turnId: string, line: LiveCallSpokenText, observe: TurnEventObserver): TurnEventObserver {
-  if (line.speak === undefined) return observe;
+  if (line.speak === undefined && line.speakNow !== true) return observe;
+  const marks = {
+    ...(line.speak !== undefined ? { [LIVE_CALL_SPEAK_KEY]: line.speak } : {}),
+    ...(line.speakNow === true ? { [LIVE_CALL_SPEAK_NOW_KEY]: true } : {}),
+  };
   return (event, data) => {
     const own = event === AGENT_SOCKET_EVENTS.TOKEN && !!data && typeof data === 'object' && (data as { turnId?: unknown }).turnId === turnId;
-    observe(event, own ? { ...(data as Record<string, unknown>), [LIVE_CALL_SPEAK_KEY]: line.speak } : data);
+    observe(event, own ? { ...(data as Record<string, unknown>), ...marks } : data);
   };
 }
 
-/** A piece of the reply on its way out: what is shown, and what is said when it differs. */
+/** A piece of the reply on its way out: what is shown, what is said when it differs, and whether it is said at once. */
 type Piece = LiveCallSpokenText;
 
-/** `a` then `b`, each stream joined on its own: a spoken form is kept once either piece has one. */
-function joinPieces(a: Piece, b: Piece): Piece {
-  const text = a.text + b.text;
-  return a.speak === undefined && b.speak === undefined ? { text } : { text, speak: (a.speak ?? a.text) + (b.speak ?? b.text) };
+/** `piece`'s `speakNow`, as the wire carries it: only `true`, else nothing. */
+function nowOf(piece: Piece): { speakNow?: true } {
+  return piece.speakNow === true ? { speakNow: true } : {};
 }
 
-/** `piece` with `f` applied to what is shown and to what is said. */
+/**
+ * `a` then `b`, each stream joined on its own: a spoken form is kept once
+ * either piece has one, and the joined piece is said at once if either was.
+ */
+function joinPieces(a: Piece, b: Piece): Piece {
+  const text = a.text + b.text;
+  const now = a.speakNow === true || b.speakNow === true ? { speakNow: true } : {};
+  return a.speak === undefined && b.speak === undefined ? { text, ...now } : { text, speak: (a.speak ?? a.text) + (b.speak ?? b.text), ...now };
+}
+
+/** `piece` with `f` applied to what is shown and to what is said; when it is said is kept. */
 function mapPiece(piece: Piece, f: (words: string) => string): Piece {
-  return piece.speak === undefined ? { text: f(piece.text) } : { text: f(piece.text), speak: f(piece.speak) };
+  return piece.speak === undefined ? { text: f(piece.text), ...nowOf(piece) } : { text: f(piece.text), speak: f(piece.speak), ...nowOf(piece) };
 }
 
 /** Whether `piece` neither shows nor says anything. */
@@ -971,7 +993,9 @@ function isBlank(piece: Piece): boolean {
  *
  * A token's spoken form (`speak`, `LIVE_CALL_SPEAK_KEY`) goes with it, on the
  * same `text` event: a held round keeps both, joined each on its own, so the
- * round is sent as one piece shown and said alike.
+ * round is sent as one piece shown and said alike. So does `speakNow`
+ * (`LIVE_CALL_SPEAK_NOW_KEY`), sent only as `true`: a held round carries it
+ * when any of its pieces did, and a holding line keeps its own.
  *
  * The readback is sent when the turn has ended, after every piece of its
  * text: it is spoken after what the model said before the call. Its `text` is
@@ -999,7 +1023,8 @@ function relayTurn(
     // Nothing is shown or spoken before the reply's first words: a reply that is only whitespace (a glance with
     // nothing worth a remark) sends no text at all.
     const piece = sent ? given : mapPiece(given, (words) => words.trimStart());
-    if (!piece.text && !piece.speak) return;
+    // A piece blank in both forms is sent only to have what came before it said at once: never as the first.
+    if (!piece.text && !piece.speak && !(sent && piece.speakNow === true)) return;
     stream.send('text', piece);
     sent = true;
   };
@@ -1018,8 +1043,10 @@ function relayTurn(
           const text = data.text;
           const spoken = data[LIVE_CALL_SPEAK_KEY];
           if (typeof text !== 'string') return;
-          const piece: Piece = typeof spoken === 'string' ? { text, speak: spoken } : { text };
-          if (!piece.text && !piece.speak) return;
+          // Only `true` is carried: false, absent, or what is not a boolean, reads as a piece spoken as before.
+          const now = data[LIVE_CALL_SPEAK_NOW_KEY] === true ? { speakNow: true } : {};
+          const piece: Piece = typeof spoken === 'string' ? { text, speak: spoken, ...now } : { text, ...now };
+          if (!piece.text && !piece.speak && piece.speakNow !== true) return;
           // The readback goes as its own event, after the turn: never said twice.
           if (data.readback === true) {
             readBack = true;

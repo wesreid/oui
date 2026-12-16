@@ -631,6 +631,134 @@ describe('a reply shown one way and said another', () => {
   });
 });
 
+describe('a reply spoken now', () => {
+  /** A quick acknowledgement the host marks to be spoken at once, a lookup, then the answer. */
+  const acknowledged: Script = async (p, emit) => {
+    emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Okay.', speakNow: true, step: 0 });
+    emit(AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED, { toolUseId: 'call_1', name: 'inventory_search', input: {} });
+    emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 0, calledTools: true, final: false });
+    emit(AGENT_SOCKET_EVENTS.TOKEN, { text: '\n\nIt is $26,795.', speak: '\n\nIt is twenty-six seven ninety-five.', speakNow: true, step: 1 });
+    emit(AGENT_SOCKET_EVENTS.TOKEN, { text: ' Want to see it?', step: 1 });
+    emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 1, calledTools: false, final: true });
+    emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+    return { status: 'completed', turnId: p.turnId, rounds: 2 };
+  };
+
+  it('sends speakNow: true on the piece whose token carried it, beside its text and its spoken form, and on no other', async () => {
+    const { events } = await call(await mount(stubRunner(acknowledged)), {});
+    expect(events).toEqual([
+      { event: 'text', data: { text: 'Okay.', speakNow: true } },
+      { event: 'text', data: { text: '\n\nIt is $26,795.', speak: '\n\nIt is twenty-six seven ninety-five.', speakNow: true } },
+      { event: 'text', data: { text: ' Want to see it?' } },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+  });
+
+  it('sends nothing for a speakNow that is false, absent or not a boolean', async () => {
+    const runner = stubRunner(async (p, emit) => {
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'One. ', speakNow: false, step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Two. ', speakNow: 'yes', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Three. ', speakNow: 1, step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Four. ', speakNow: null, step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Five.', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+      return { status: 'completed', turnId: p.turnId, rounds: 1 };
+    });
+    const { events } = await call(await mount(runner), {});
+    expect(events.filter((e) => e.event === 'text').map((e) => e.data)).toEqual([
+      { text: 'One. ' },
+      { text: 'Two. ' },
+      { text: 'Three. ' },
+      { text: 'Four. ' },
+      { text: 'Five.' },
+    ]);
+    for (const e of events) expect(e.data).not.toHaveProperty('speakNow');
+  });
+
+  it('sends a piece blank in both forms when it is marked, so what came before is said at once; never as the first piece', async () => {
+    const runner = stubRunner(async (p, emit) => {
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: '', speakNow: true, step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Got it.', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: '', speakNow: true, step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: '', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+      return { status: 'completed', turnId: p.turnId, rounds: 1 };
+    });
+    const { events } = await call(await mount(runner), {});
+    expect(events.filter((e) => e.event === 'text').map((e) => e.data)).toEqual([{ text: 'Got it.' }, { text: '', speakNow: true }]);
+  });
+
+  it('with final-round, sends the round as one piece marked when any of its pieces was, and nothing of a round before a tool call', async () => {
+    const runner = stubRunner(async (p, emit) => {
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Let me check.', speakNow: true, step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED, { toolUseId: 'call_1', name: 'inventory_search', input: {} });
+      emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 0, calledTools: true, final: false });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'It is $26,795.', speak: 'It is twenty-six seven ninety-five.', step: 1 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: ' Want to see it?', speakNow: true, step: 1 });
+      emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 1, calledTools: false, final: true });
+      emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+      return { status: 'completed', turnId: p.turnId, rounds: 2 };
+    });
+    const { events } = await call(await mount(runner, { speak: 'final-round' }), {});
+    expect(events).toEqual([
+      {
+        event: 'text',
+        data: { text: 'It is $26,795. Want to see it?', speak: 'It is twenty-six seven ninety-five. Want to see it?', speakNow: true },
+      },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+  });
+
+  it('with final-round, sends a round none of whose pieces was marked unmarked', async () => {
+    const runner = stubRunner(async (p, emit) => {
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'It is ', speakNow: false, step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: '$26,795.', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 0, calledTools: false, final: true });
+      emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+      return { status: 'completed', turnId: p.turnId, rounds: 1 };
+    });
+    const { events } = await call(await mount(runner, { speak: 'final-round' }), {});
+    expect(events[0]).toEqual({ event: 'text', data: { text: 'It is $26,795.' } });
+  });
+
+  it('with final-round, says a holding line marked speakNow at once, and the round after it as marked', async () => {
+    const runner = stubRunner(async (p, emit) => {
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'Let me check.', step: 0 });
+      emit(AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED, { toolUseId: 'call_1', name: 'inventory_search', input: {} });
+      emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 0, calledTools: true, final: false });
+      emit(AGENT_SOCKET_EVENTS.TOKEN, { text: 'It is $26,795.', step: 1 });
+      emit(AGENT_SOCKET_EVENTS.ROUND_END, { step: 1, calledTools: false, final: true });
+      emit(AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'complete' });
+      return { status: 'completed', turnId: p.turnId, rounds: 2 };
+    });
+    const holdingLine = { text: 'One moment.', speakNow: true };
+    const { events } = await call(await mount(runner, { speak: 'final-round', holdingLine }), {});
+    expect(events).toEqual([
+      { event: 'text', data: { text: 'One moment.', speakNow: true } },
+      { event: 'text', data: { text: '\n\nIt is $26,795.' } },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+  });
+
+  it('greets with a template marked speakNow said at once, its spoken form beside it', async () => {
+    const runner = stubRunner(async (p) => ({ status: 'completed', turnId: p.turnId, rounds: 1 }));
+    const url = await mount(runner, { opening: () => ({ text: 'Hi, this is Sam. ', speakNow: true }) });
+    const { events } = await call(url, { kind: 'opening', text: '' });
+    expect(events).toEqual([
+      { event: 'text', data: { text: 'Hi, this is Sam.', speakNow: true } },
+      { event: 'done', data: { stopReason: 'complete' } },
+    ]);
+
+    const both = await call(
+      await mount(stubRunner(async (p) => ({ status: 'completed', turnId: p.turnId, rounds: 1 })), {
+        opening: () => ({ text: 'It is $26,795.', speak: 'It is twenty-six seven ninety-five.', speakNow: true }),
+      }),
+      { kind: 'opening', text: '' },
+    );
+    expect(both.events[0]).toEqual({ event: 'text', data: { text: 'It is $26,795.', speak: 'It is twenty-six seven ninety-five.', speakNow: true } });
+  });
+});
+
 describe('createLiveCallTurnHandler', () => {
   it('names what is missing', () => {
     const runner = stubRunner(async (p) => ({ status: 'completed', turnId: p.turnId, rounds: 0 }));
@@ -645,13 +773,14 @@ describe('createLiveCallTurnHandler', () => {
     const base = { runner, credential: CREDENTIAL, resolveTurn: () => null };
     expect(() => createLiveCallTurnHandler({ ...base, speak: 'some' as never })).toThrow(/speak must be one of all, final-round/);
     expect(() => createLiveCallTurnHandler({ ...base, holdingLine: 'One moment.' })).toThrow(/holdingLine is spoken only with speak: 'final-round'/);
-    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: 7 as never })).toThrow(/holdingLine must be a string, \{ text: string, speak\?: string \} or a function/);
+    const refused = /holdingLine must be a string, \{ text: string, speak\?: string, speakNow\?: boolean \} or a function/;
+    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: 7 as never })).toThrow(refused);
     expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: 'One moment.' })).not.toThrow();
     expect(() =>
       createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: { text: 'One moment.', speak: 'One moment.' } }),
     ).not.toThrow();
-    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: { text: 'One moment.', speak: 7 } as never })).toThrow(
-      /holdingLine must be a string, \{ text: string, speak\?: string \} or a function/,
-    );
+    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: { text: 'One moment.', speakNow: true } })).not.toThrow();
+    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: { text: 'One moment.', speak: 7 } as never })).toThrow(refused);
+    expect(() => createLiveCallTurnHandler({ ...base, speak: 'final-round', holdingLine: { text: 'One moment.', speakNow: 'yes' } as never })).toThrow(refused);
   });
 });
