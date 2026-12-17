@@ -1,5 +1,11 @@
 # @ouispec/agent-worker
 
+## 0.63.0
+
+### Minor Changes
+
+- A live call's turn says how much of the turn before it the person heard. `readLiveCallTurnRequest` reads the request's `previousReply`, `{ turnId, charactersSent, charactersVoiced, estimated, cutOff }` (`LiveCallPreviousReply`), and the host's `resolveTurn` is given it as `request.previousReply`: counts of characters, never words, with `estimated` when the reply was stopped partway through a stretch of speech or is still being said, and `cutOff` when the person cut it off. A host can then keep words nobody heard out of what it takes as said. It is null on a session's first turn, from a call service that does not send it, and when it cannot be read; a turn is never refused for it, and the model is told nothing of it. A host that builds a `LiveCallTurnRequest` itself (a test) adds `previousReply: null`.
+
 ## 0.62.0
 
 ### Minor Changes
