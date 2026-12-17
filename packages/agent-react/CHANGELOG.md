@@ -1,5 +1,11 @@
 # @ouispec/agent-react
 
+## 0.62.0
+
+### Minor Changes
+
+- Where the conversation is shown, and moving it without losing it: `AgentPresentationProvider`, `AgentPortal`, `AgentSlot`, `useAgentPlaceChange` and `useAgentPresentation`. A product renders its conversation once and names the places it can be shown (the middle of a page, beside it); the slot holding the current place gets the conversation's one element, so its draft, scroll and streaming reply survive the move.
+
 ## 0.61.0
 
 ### Patch Changes
