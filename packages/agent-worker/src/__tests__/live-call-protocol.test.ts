@@ -46,6 +46,7 @@ describe('readLiveCallTurnRequest', () => {
         output: { mode: 'voice' },
         supersedes: SPOKEN.supersedes,
         disclosureLine: null,
+        previousReply: null,
         client: null,
       },
     });
@@ -60,7 +61,7 @@ describe('readLiveCallTurnRequest', () => {
     ]) {
       expect(readLiveCallTurnRequest(body)).toEqual({
         ok: true,
-        request: { sessionId: SPOKEN.sessionId, clientRef: SPOKEN.clientRef, turnId: SPOKEN.turnId, kind: 'opening', text: '', input: null, output: { mode: 'voice' }, supersedes: [], disclosureLine: null, client: null },
+        request: { sessionId: SPOKEN.sessionId, clientRef: SPOKEN.clientRef, turnId: SPOKEN.turnId, kind: 'opening', text: '', input: null, output: { mode: 'voice' }, supersedes: [], disclosureLine: null, previousReply: null, client: null },
       });
     }
   });
@@ -122,6 +123,35 @@ describe('readLiveCallTurnRequest', () => {
     expect(undecided.ok && undecided.request.input).toEqual({ mode: 'voice' });
     const absent = readLiveCallTurnRequest({ ...SPOKEN, input: undefined, output: null, supersedes: undefined });
     expect(absent.ok && absent.request).toMatchObject({ input: null, output: null, supersedes: [] });
+  });
+
+  it('says how much of the turn before it the person heard', () => {
+    const previousReply = { turnId: 't-1', charactersSent: 49, charactersVoiced: 7, estimated: false, cutOff: true };
+    const read = readLiveCallTurnRequest({ ...SPOKEN, previousReply });
+    expect(read.ok && read.request.previousReply).toEqual(previousReply);
+    // Fields it does not know are read past.
+    const newer = readLiveCallTurnRequest({ ...SPOKEN, previousReply: { ...previousReply, secondsVoiced: 0.9 } });
+    expect(newer.ok && newer.request.previousReply).toEqual(previousReply);
+  });
+
+  it('answers the turn all the same when the counts cannot be read', () => {
+    const counts = { turnId: 't-1', charactersSent: 49, charactersVoiced: 7, estimated: false, cutOff: true };
+    for (const previousReply of [
+      undefined,
+      null,
+      'all of it',
+      [],
+      { ...counts, turnId: '' },
+      { ...counts, charactersSent: -1 },
+      { ...counts, charactersVoiced: 6.5 },
+      { ...counts, charactersVoiced: 50 },
+      { ...counts, charactersVoiced: undefined },
+      { ...counts, estimated: 'no' },
+      { ...counts, cutOff: undefined },
+    ]) {
+      const read = readLiveCallTurnRequest({ ...SPOKEN, previousReply });
+      expect(read).toMatchObject({ ok: true, request: { text: SPOKEN.text, previousReply: null } });
+    }
   });
 
   it('names each turn once in supersedes, and never the turn itself', () => {

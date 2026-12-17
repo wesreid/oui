@@ -286,6 +286,7 @@ export type {
   LiveCallTurnTakenNotice,
   LiveCallTurnKind,
   LiveCallTurnRequest,
+  LiveCallPreviousReply,
   LiveCallStreamEvents,
   LiveCallStreamEventName,
   LiveCallRequestReading,

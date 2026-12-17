@@ -12,7 +12,7 @@
  *   Content-Type: application/json
  *   Accept: text/event-stream
  *
- *   { sessionId, clientRef, turnId, kind, text, input?, output?, supersedes?, disclosureLine?, client?: { ui?, vision?, capture?, handoff? } }
+ *   { sessionId, clientRef, turnId, kind, text, input?, output?, supersedes?, disclosureLine?, previousReply?, client?: { ui?, vision?, capture?, handoff? } }
  *
  * `input` is `{ mode: 'voice', language?, confidence?, endOfTurn? }` for what
  * the person said, `confidence` being how sure the call service's speech
@@ -34,6 +34,10 @@
  * the tags that voice can be directed with. `disclosureLine`, on an `opening`
  * turn, is what the call service has just said to the person before the
  * agent's greeting (that they are talking with an AI assistant), as spoken.
+ * `previousReply` is how much of the turn before this one the person heard:
+ * `{ turnId, charactersSent, charactersVoiced, estimated, cutOff }`. Counts,
+ * never words, for the host to decide what it may take as said: the model is
+ * told nothing of it.
  * `client.ui`, when the person's page sent its UI into the call, is that page
  * as its typed turns carry it: `{ buildId?, currentPath?, oui?, uiKnowledge? }`.
  *
@@ -205,6 +209,30 @@ export interface LiveCallClient {
   handoff: TurnHandoff | null;
 }
 
+/**
+ * How much of a reply the person heard (`previousReply`), in characters:
+ * Unicode code points of what was sent to be said (`speak` where a piece had
+ * it, else `text`), voice directions and spaces included, with none counted
+ * after the last word. `[...spoken.trimEnd()].length` counts the same;
+ * `spoken.length` counts an emoji twice.
+ */
+export interface LiveCallPreviousReply {
+  /** The turn the reply answered. */
+  turnId: string;
+  /** Characters the call service was sent to say before the turn ended or was stopped. */
+  charactersSent: number;
+  /** How many of them were voiced to the person, from the first. */
+  charactersVoiced: number;
+  /**
+   * `charactersVoiced` is an estimate: the reply was stopped partway through a
+   * stretch of speech, or is still being said. False when every stretch was
+   * voiced whole or not at all.
+   */
+  estimated: boolean;
+  /** The person cut the reply off before all of it was voiced. */
+  cutOff: boolean;
+}
+
 /** A live-call turn request, as read: every field checked, `input` and `output` kept only as far as they are known. */
 export interface LiveCallTurnRequest {
   /** The call service's session. */
@@ -246,6 +274,13 @@ export interface LiveCallTurnRequest {
    * a `message` turn, where it is not read.
    */
   disclosureLine: string | null;
+  /**
+   * How much of the turn before this one the person heard, when the call
+   * service counts it. Null on the session's first turn, and from a call
+   * service that does not say. It reaches `resolveTurn` as it is; the model is
+   * told nothing of it.
+   */
+  previousReply: LiveCallPreviousReply | null;
   /**
    * The person's own side of the call: their page's latest UI, when the page
    * sent it into the call (`client.ui`), and whether the character may look
@@ -593,6 +628,7 @@ export function readLiveCallTurnRequest(body: unknown): LiveCallRequestReading {
       supersedes: [...new Set(supersedes as string[])].filter((id) => id !== b.turnId),
       // Said before the greeting: an opening turn's alone.
       disclosureLine: kind === 'opening' && disclosureLine?.trim() ? disclosureLine.trim() : null,
+      previousReply: readPreviousReply(b.previousReply),
       client,
     },
   };
@@ -600,6 +636,24 @@ export function readLiveCallTurnRequest(body: unknown): LiveCallRequestReading {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * The request's `previousReply`, or null when it is not one. Never a refusal:
+ * the counts are a record of the last turn, and the person is waiting for this
+ * one's answer.
+ */
+function readPreviousReply(value: unknown): LiveCallPreviousReply | null {
+  if (!isPlainObject(value)) return null;
+  const { turnId, charactersSent, charactersVoiced, estimated, cutOff } = value;
+  if (typeof turnId !== 'string' || !ID.test(turnId)) return null;
+  if (!isCount(charactersSent) || !isCount(charactersVoiced) || charactersVoiced > charactersSent) return null;
+  if (typeof estimated !== 'boolean' || typeof cutOff !== 'boolean') return null;
+  return { turnId, charactersSent, charactersVoiced, estimated, cutOff };
+}
+
+function isCount(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
 /**
