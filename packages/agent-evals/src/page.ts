@@ -28,6 +28,9 @@
  * query parameter (`query`) shows the address's value, read with the page's
  * declared query (`readQuery`), and writes the value it is given back to the
  * address (`writeQuery`), as a page that keeps its filters in its address does.
+ * A control whose value follows several parameters shows the value of the
+ * first of its `shows` rules the address holds (a period shown `custom` while
+ * the address holds `from` and `to` and no `period`), before its parameter's.
  *
  * Work an action starts that outlives its call (`job`) is the product's too:
  * the call answers started, with the job's id, and the action settles on the
@@ -82,6 +85,7 @@ import {
 } from '@ouispec/bindings/oui';
 import { CLIENT_KNOWLEDGE_KEY, CLIENT_SNAPSHOT_KEY, type UIActionChannel } from '@ouispec/agent-worker';
 import type {
+  AgentEvalAddressCondition,
   AgentEvalJob,
   AgentEvalPage,
   AgentEvalPageAction,
@@ -549,11 +553,25 @@ function holdsQuery(want: AgentEvalShownQuery | undefined, address: string, decl
 }
 
 /**
+ * Whether the address holds a control's `shows` rule: it writes each of
+ * `present` with a value, leaves out (or writes empty) each of `absent`, and
+ * holds `equals` as a display's `query` is held.
+ */
+function holdsAddress(when: AgentEvalAddressCondition, address: string, declaration: PageQuery | null): boolean {
+  const written = new URLSearchParams(searchOf(address));
+  const writes = (name: string) => (written.get(name) ?? '') !== '';
+  return (when.present ?? []).every(writes) && !(when.absent ?? []).some(writes) && holdsQuery(when.equals, address, declaration);
+}
+
+/** Every query parameter a `shows` rule names. */
+const namedBy = (when: AgentEvalAddressCondition): string[] => [...new Set([...(when.present ?? []), ...(when.absent ?? []), ...Object.keys(when.equals ?? {})])];
+
+/**
  * Build the page a fixture declares, on a real oui-spec runtime in index form.
  * Throws an `EvalPageError` naming every problem: a control the manifest does
  * not declare, `controls` with no manifest, two surfaces with one id, a
  * display the manifest does not record, a control bound to a query parameter
- * no page declares.
+ * no page declares, a `shows` rule that reads one or can never hold.
  */
 export function createFixturePage(fixture: AgentEvalPage, source: EvalPageSource = {}): EvalPage {
   const { manifest, knowledge } = source;
@@ -652,11 +670,23 @@ export function createFixturePage(fixture: AgentEvalPage, source: EvalPageSource
   // The query each page declares, where the generator records it.
   const navigateInput = navigationSurface?.actions.find((a) => a.id === NAVIGATE_ACTION_ID)?.input;
   const queries: DeclaredQuery[] = navigationQueries(navigateInput).map((q) => ({ routes: q.routes, declaration: pageQueryOf(q.schema) }));
+  const declaredParams = `the manifest’s ${NAVIGATE_ACTION_ID} declares ${queries.length ? [...new Set(queries.flatMap((q) => Object.keys(q.declaration)))].map((n) => `?${n}`).join(', ') : 'none'}`;
+  const declares = (name: string) => queries.some((q) => name in q.declaration);
   for (const [id, spec] of Object.entries(fixture.controls ?? {})) {
-    if (!spec.query) continue;
-    if (spec.rows) problems.push(`the control "${id}" is a list’s, one per row, and follows no query parameter (?${spec.query})`);
-    else if (!queries.some((q) => spec.query! in q.declaration)) {
-      problems.push(`the control "${id}" follows ?${spec.query}, and no page’s query takes it (the manifest’s ${NAVIGATE_ACTION_ID} declares ${queries.length ? queries.flatMap((q) => Object.keys(q.declaration).map((n) => `?${n}`)).join(', ') : 'none'})`);
+    if (spec.query) {
+      if (spec.rows) problems.push(`the control "${id}" is a list’s, one per row, and follows no query parameter (?${spec.query})`);
+      else if (!declares(spec.query)) problems.push(`the control "${id}" follows ?${spec.query}, and no page’s query takes it (${declaredParams})`);
+    }
+    if (!spec.shows) continue;
+    if (spec.rows) {
+      problems.push(`the control "${id}" is a list’s, one per row, and shows no value from the address (\`shows\`)`);
+      continue;
+    }
+    for (const [i, rule] of spec.shows.entries()) {
+      const both = (rule.when.present ?? []).filter((name) => rule.when.absent?.includes(name));
+      if (both.length) problems.push(`the control "${id}"’s shows[${i}] can never hold: ${both.map((n) => `?${n}`).join(', ')} is both present and absent`);
+      const unknown = namedBy(rule.when).filter((name) => !declares(name));
+      if (unknown.length) problems.push(`the control "${id}"’s shows[${i}] reads ${unknown.map((n) => `?${n}`).join(', ')}, and no page’s query takes it (${declaredParams})`);
     }
   }
   if (problems.length > 0) throw new EvalPageError(problems);
@@ -717,14 +747,30 @@ export function createFixturePage(fixture: AgentEvalPage, source: EvalPageSource
     return { declaration, value: read === undefined ? spec.value : read };
   };
 
+  /** Whether what a control (not a list's) shows follows the address: by its `shows` rules or its query parameter. */
+  const followsAddress = (spec: AgentEvalPageControl) => !spec.rows && (!!spec.shows || fromAddress(spec) !== null);
+
+  /**
+   * What a control that is not a list's shows with the page where it is: the
+   * value of the first of its `shows` rules the address holds, else its query
+   * parameter's value, else the value a run last gave it, else its `value`.
+   */
+  const shownValue = (id: string, spec: AgentEvalPageControl): unknown => {
+    const declaration = queryAt(queries, location);
+    const rule = spec.shows?.find((r) => holdsAddress(r.when, location, declaration));
+    if (rule) return rule.value;
+    const bound = fromAddress(spec);
+    if (bound) return bound.value;
+    return values.has(id) ? values.get(id) : spec.value;
+  };
+
   const registerControl = (id: string, spec: AgentEvalPageControl) => {
     const { surface, action } = controlActions.get(id)!;
     const declaredValue = (action.input as { properties?: { value?: JsonSchema } }).properties?.value ?? null;
     const handles: ControlHandle[] = [];
     const register = (row?: NonNullable<AgentEvalPageControl['rows']>[number]) => {
       const key = row ? `${id}#${row.key}` : id;
-      const bound = row ? null : fromAddress(spec);
-      const value = bound ? bound.value : values.has(key) ? values.get(key) : row ? row.value : spec.value;
+      const value = !row ? shownValue(id, spec) : values.has(key) ? values.get(key) : row.value;
       const handle = registry.registerControl({
         id,
         kind: action.control!,
@@ -1113,10 +1159,9 @@ export function createFixturePage(fixture: AgentEvalPage, source: EvalPageSource
       registered.delete(id);
     }
     for (const [id, spec] of wanted) if (!registered.has(id)) registerControl(id, spec);
-    // A control bound to the address follows it, as the page re-reads its query.
-    for (const { spec, handles } of registered.values()) {
-      const bound = fromAddress(spec);
-      if (bound) for (const handle of handles) handle.update({ value: bound.value });
+    // A control whose value follows the address shows it again, as the page re-reads its query.
+    for (const [id, { spec, handles }] of registered) {
+      if (followsAddress(spec)) for (const handle of handles) handle.update({ value: shownValue(id, spec) });
     }
     const mounted = new Set(manifest ? manifestSurfacesAt(manifest, path).map((s) => s.id) : []);
     showFacts(path, mounted);

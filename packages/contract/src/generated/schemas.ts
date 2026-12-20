@@ -5830,6 +5830,38 @@ export const CONTRACT_SCHEMAS = {
           ]
         }
       },
+      "AgentEvalAddressCondition": {
+        "description": "What the page's address must hold, every part of it at once: the query parameters it writes (`present`), those it leaves out (`absent`), and those it holds at a value (`equals`).",
+        "type": "object",
+        "properties": {
+          "present": {
+            "description": "Query parameters the address writes, each with a value that is not empty.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "absent": {
+            "description": "Query parameters the address leaves out, or writes empty.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "equals": {
+            "description": "Query parameters the address holds at these values, each read as the page's declared query reads it (`readQuery`, its default for one the address leaves out), or as written when the page declares none, as `shown`'s `query` is read.",
+            "$ref": "#/$defs/AgentEvalShownQuery"
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
       "AgentEvalPageSurface": {
         "description": "A surface of the page: its actions, and what it reports.",
         "type": "object",
@@ -6144,6 +6176,27 @@ export const CONTRACT_SCHEMAS = {
             "description": "The query parameter of the page's address it shows, as a page that reads its filters with `readQuery` and writes them with `writeQuery` does: on a page whose declared query (the manifest's `app.navigate`) takes it, its value is the address's, read as the declaration reads it (its default when the address leaves it out; `value` when there is none), it follows the address whenever the page goes to another, and a run writes the value it is given to the address. Not for a list's control (`rows`).",
             "type": "string",
             "minLength": 1
+          },
+          "shows": {
+            "description": "What it shows when its value follows several of the address's query parameters, as a date range's period shows `custom` while the address holds `from` and `to` and no `period`: the `value` of the first rule whose `when` the address holds, read before `query` and `value`, again whenever the page goes to another address. When none holds, it shows what `query` reads, else its `value` (or the value a run last gave it). A run still writes only its `query`. Not for a list's control (`rows`); each parameter named must be one a page's declared query takes.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "when": {
+                  "$ref": "#/$defs/AgentEvalAddressCondition"
+                },
+                "value": {
+                  "description": "What it shows while the address holds `when`."
+                }
+              },
+              "required": [
+                "when",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
           },
           "title": {
             "description": "What it is called on screen. Default: the manifest's title.",
@@ -6644,6 +6697,7 @@ export const CONTRACT_TYPES = {
   AgentEvalProblems: 'agent-evals.json#/$defs/AgentEvalProblems',
   AgentEvalShownRoutes: 'agent-evals.json#/$defs/AgentEvalShownRoutes',
   AgentEvalShownQuery: 'agent-evals.json#/$defs/AgentEvalShownQuery',
+  AgentEvalAddressCondition: 'agent-evals.json#/$defs/AgentEvalAddressCondition',
   AgentEvalPageSurface: 'agent-evals.json#/$defs/AgentEvalPageSurface',
   AgentEvalPageAction: 'agent-evals.json#/$defs/AgentEvalPageAction',
   AgentEvalPageWrite: 'agent-evals.json#/$defs/AgentEvalPageWrite',

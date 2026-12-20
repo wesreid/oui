@@ -1,5 +1,13 @@
 # @ouispec/cli
 
+## 0.30.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/contract@0.30.0
+  - @ouispec/bindings@0.30.0
+
 ## 0.29.1
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @ouispec/agent-evals
 
+## 0.64.0
+
+### Minor Changes
+
+- A fixture control's shown value can follow several of the address's query parameters: `controls[].shows` is an ordered list of rules, each a `when` (`present`, `absent`, `equals`) and the `value` the control shows while the address holds it, read before the control's `query` and `value`, again whenever the page goes to another address. A date range's period shows `custom` while the address holds `from` and `to` and no `period`. The schema refuses a malformed rule with its path; the page refuses a rule on a list's control, one that names a parameter no page's query declares, and one that can never hold. Every fixture without `shows` is unchanged.
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/contract@0.30.0
+  - @ouispec/agent-core@0.64.0
+  - @ouispec/bindings@0.30.0
+  - @ouispec/agent-worker@0.64.0
+
 ## 0.63.0
 
 ### Patch Changes
