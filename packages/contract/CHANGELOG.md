@@ -1,5 +1,16 @@
 # @ouispec/contract
 
+## 0.31.0
+
+### Minor Changes
+
+- Frames are called by their own name, pages and frames can declare their title, a frame's line on the app's map no longer lists every route, and `shell` accepts a layout route's element.
+
+  - **A frame's title.** A frame (a layout route's element, or a `shell` entry) is titled by its component's `@agentTitle`, else its `PageHeader` title, else its component's name. It no longer takes the menu label of the first page it frames, so a shell around many pages is no longer named after one of them. Changes the output of a build whose layout route frames a page the menu names: that frame's surface title, description, knowledge, map line and its controls' reach steps now carry the frame's own name.
+  - **`@agentTitle`.** A page's or a frame's component declares its title in its doc comment, beside `@agentDescription`: `/** @agentTitle Ready to send */`. Declared, it is the title everywhere the build names the page: its surface, knowledge, map line, `app.navigate` entry and every reach step through it, in place of its menu label, header title or component name. One that is empty or over 60 characters fails the generation. A component that declares none is titled as before.
+  - **The app's map.** A frame around some of the pages now has its own map line kind, `frame` (`AppMapLine` in `generated-knowledge.json`), carrying its routes. It is rendered `Around <where> (<title>)`, where `<where>` is its routes when it frames three or fewer (as before), else how many pages it frames and the sections they are under, those with the most pages first: `Around 37 pages (/settings, /reports, /people, …) (App Shell)`. Each framed page keeps its own line, and the frame's knowledge and surface keep every route. A session given `allows` is told only of the framed pages it may see, and the line is left out when it may see none (`scopeKnowledge`). `framedPages` and `frameMapHead` in `@ouispec/bindings` render it, and `LISTED_ROUTES` is exported there. A runtime reading a map with `frame` lines needs this `@ouispec/bindings`; take the generator and the bindings together.
+  - **`shell` naming a layout route's element** is that layout's frame, on the layout's routes unless the entry gives `routes`, instead of failing with "both a page and the frame around pages". A component the routes render as a page, or a second frame of the same name, still fails, with a message naming where each is declared and what to change. A `shell` entry naming a layout route's element that holds nothing of its own, which used to frame every route (`*`), now frames the layout's routes.
+
 ## 0.30.0
 
 ### Minor Changes

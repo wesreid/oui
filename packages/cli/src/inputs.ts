@@ -438,11 +438,25 @@ export function loadNav(source: Source, files: readonly string[]): NavEntry[] {
   return out;
 }
 
-/** The frame components the config names, each with the declaration that renders it. */
-export function loadShell(
-  source: Source,
-  config: GeneratorConfig,
-): { component: string; routes: string[]; declaration: ts.Node | null }[] {
+/** A part of the app's frame the config names (`shell`). */
+export interface ShellFrame {
+  component: string;
+  /** The routes it frames: the entry's `routes`, else its layout route's, else every route (`*`). */
+  routes: string[];
+  declaration: ts.Node | null;
+  /** The layout route it is the element of, when the routes render it around pages; null when no route does. */
+  layout: LayoutEntry | null;
+  /** Where it is declared a frame, for a message. */
+  origin: string;
+}
+
+/**
+ * The frame components the config names, each with the declaration that
+ * renders it. One a layout route renders (its element is that component's
+ * declaration) is that layout's frame: it frames the layout's routes unless
+ * the entry gives its own.
+ */
+export function loadShell(source: Source, config: GeneratorConfig, layouts: readonly LayoutEntry[]): ShellFrame[] {
   return config.shell.map(entry => {
     const sf = source.program.getSourceFile(entry.module);
     if (!sf) throw new Error(`Shell module ${source.rel(entry.module)} is not in the program`);
@@ -451,12 +465,40 @@ export function loadShell(
       ? source.checker.getExportsOfModule(moduleSymbol).find(s => s.name === entry.export)
       : undefined;
     if (exported && exported.flags & ts.SymbolFlags.Alias) exported = source.checker.getAliasedSymbol(exported);
+    const declaration = exported?.valueDeclaration ?? exported?.declarations?.[0] ?? null;
+    const layout = (declaration && layouts.find(l => l.declaration === declaration)) || null;
     return {
       component: entry.export,
-      routes: [...(entry.routes ?? ['*'])],
-      declaration: exported?.valueDeclaration ?? exported?.declarations?.[0] ?? null,
+      routes: [...(entry.routes ?? layout?.routes ?? ['*'])],
+      declaration,
+      layout,
+      origin: `named in "shell" (${source.rel(entry.module)})`,
     };
   });
+}
+
+/** Where a layout route's element is declared a frame, for a message. */
+export function layoutOrigin(layout: LayoutEntry, source: Source): string {
+  return `the element of a layout route around ${layout.routes.join(', ')} (${source.rel(layout.declaration.getSourceFile())})`;
+}
+
+/**
+ * Why a component cannot be the frame `origin` says it is: the routes render
+ * it as a page (`before`), or another frame has its name (`beforeOrigin`).
+ */
+export function frameConflict(
+  component: string,
+  origin: string,
+  before: { routes: readonly { path: string }[]; frame?: boolean },
+  beforeOrigin: string | undefined,
+): string {
+  if (before.frame) {
+    return `${component} is ${beforeOrigin ?? 'a frame'}, and ${origin}: a frame's surface is named after its component, so there is one frame of a name. Name it in "shell" once, or give the two components different names`;
+  }
+  const fix = origin.startsWith('named in "shell"')
+    ? 'Name in "shell" the component that renders around the pages, or remove the entry'
+    : 'Render the page, or the layout, through a component of its own';
+  return `${component} is ${origin}, and the routes render it as a page too, at ${before.routes.map(r => r.path).join(', ')}: a component is either a page or the frame around pages. ${fix}`;
 }
 
 export interface RouteEntry {

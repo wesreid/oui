@@ -44,7 +44,7 @@ Required, and explicit: nothing an app depends on has a default, so a misconfigu
 | `routeWrappers` | no | Components a route's element is wrapped in that are never the page. |
 | `routeGates` | no | Route wrappers that open their page only to some sessions, each with the prop that names the gate: `{ "FeatureRoute": "feature" }` (below). Each is also in `routeWrappers`. |
 | `nav` | no | Files whose `{ label, route, group }` object literals are the navigation. |
-| `shell` | no | The app's frame: components mounted around the pages. Each becomes a `shell:` surface. |
+| `shell` | no | The app's frame: components mounted around the pages. Each becomes a `shell:` surface. A layout route's element is a frame without being named; named, it frames that layout's routes unless its entry gives `routes` (below). |
 | `mappings` | no | Tier 2 mappings of third-party design systems the app does not own (below). |
 | `appCatalogs` | no | Room catalogs the app declares itself. Needs Vite (below). |
 | `unbound` | no | Pages whose controls are not all bound yet. It may only shrink. |
@@ -56,7 +56,7 @@ Required, and explicit: nothing an app depends on has a default, so a misconfigu
 
 ## The app's map
 
-The knowledge's `overview` is the app's map, which the assistant always has. It lists every page under its sidebar group; a page opened from another (a navigate effect) is indented under it, with the control that opens it; the pages nothing leads to follow, by address, then what is on every page (the frame). After each page comes what it offers, grouped by where it is (a room's menu, a tab) and most telling first: work it starts and changes it saves, then a room's edits and the controls that make something, then its other actions, openers, navigation and fields, with upkeep (delete, cancel, refresh, …) last and the controls inside a dialog left to its opener. It is fitted to `mapChars`: every page keeps its line, and what is left goes to the pages that make things. The same rule (`capabilitiesOf` in `@ouispec/bindings`) derives a page's description when it declares none ("Offers Remove, Generative Fill and Relight, among 261 actions."), and ranks the tab's app-wide search.
+The knowledge's `overview` is the app's map, which the assistant always has. It lists every page under its sidebar group; a page opened from another (a navigate effect) is indented under it, with the control that opens it; the pages nothing leads to follow, by address, then what is on every page (the frame), then each frame around some of the pages: its routes when it frames three or fewer, else how many pages it frames and the sections they are under, those with the most pages first (`Around 37 pages (/settings, /reports, /people, …) (App Shell)`), since each of those pages has its own line. After each page comes what it offers, grouped by where it is (a room's menu, a tab) and most telling first: work it starts and changes it saves, then a room's edits and the controls that make something, then its other actions, openers, navigation and fields, with upkeep (delete, cancel, refresh, …) last and the controls inside a dialog left to its opener. It is fitted to `mapChars`: every page keeps its line, and what is left goes to the pages that make things. The same rule (`capabilitiesOf` in `@ouispec/bindings`) derives a page's description when it declares none ("Offers Remove, Generative Fill and Relight, among 261 actions."), and ranks the tab's app-wide search.
 
 A page's description is its `PageHeader` subtitle when that is a whole literal of three words or more and not a loading state; a fragment of a template literal is not one. A page with none is described by what it offers, then by what it shows, then by the first paragraph of its component's doc comment; a page with none of these fails the generation (unless it is in `unbound`).
 
@@ -68,6 +68,18 @@ export function GenerateMusicPage() {
 ```
 
 Declared, it is the page's description in place of its subtitle or what it offers: its surface's `description`, its knowledge's summary (first sentence) and detail, and its line on the app's map (`says` on the page's line), where its first sentence comes before what the page offers. It is held to the same rule as a subtitle (three words or more, not a loading state); one that breaks it fails the generation, naming where it is written. It is read from source like every declaration, and changes nothing the person sees. A page that declares none is described exactly as before. Under `routeGates` (below) it goes wherever the page's own line and knowledge go: a session that may not see the page is never told it.
+
+A page or a frame declares its title the same way, with `@agentTitle`:
+
+```tsx
+/**
+ * @agentTitle Ready to send
+ * @agentDescription The items that are ready to send, newest first; each opens its preview.
+ */
+export function InboxHome() {
+```
+
+A page's title is its `@agentTitle`, else its menu label (the first of its routes the `nav` names), else its `PageHeader` title, else its component's name in words (`InboxHome` → "Inbox Home"). A frame's is its `@agentTitle`, else its `PageHeader` title, else its component's name: never the menu label of a page it frames, since it frames them all. The title names the page or frame everywhere the build does: its surface's `title`, its knowledge, its line on the app's map, its entry in `app_navigate`, and every reach step through it. It is a name, not a sentence: one that is empty, or longer than 60 characters, fails the generation, naming where it is written. A component that declares none is titled exactly as before.
 
 ## What the features run on: the engine catalog
 
@@ -170,7 +182,7 @@ The app imports mapped controls from the bound module. Each use is read as a tie
 - JSX: `<Route path element>`, nested routes joined to their parent's path, `index` routes at their parent's path, pathless routes that group their children, `Component` and `lazy` props.
 - Data routers: `createBrowserRouter([...])`, `createHashRouter`, `createMemoryRouter`, `createStaticRouter` and `useRoutes`, with `children` (literal or constant arrays), `index`, `element`, `Component` and `lazy: () => import('./route')` route modules (their `Component` export, else their default).
 - `lazy(() => import(...))` and `React.lazy(...)`, a default export or `.then(m => ({ default: m.X }))`.
-- A route whose element has child routes is a layout: it becomes the `shell:` frame of the pages under it, when it holds anything someone can use.
+- A route whose element has child routes is a layout: it becomes the `shell:` frame of the pages under it, when it holds anything someone can use. Named in `shell` too, it is the same frame (its entry's `routes`, else the layout's); a component the routes render both as a page and as a frame, or two frames of one name, fails the generation, naming both.
 - Splats (`*`) and redirects (a `<Navigate>`, or a component that only renders one) are not pages.
 
 ## What fails the build

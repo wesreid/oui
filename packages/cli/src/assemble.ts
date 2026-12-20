@@ -9,6 +9,7 @@ import {
   describedByActions,
   describeStep,
   listed,
+  LISTED_ROUTES,
   manifestBudgetProblems,
   bindingIdProblem,
   controlVerb,
@@ -194,10 +195,9 @@ export function assemble(
   const allPaths = allRoutes.map(r => r.path);
   const routesOf = (component: string) =>
     pages.find(p => p.component === component)?.routes.map(r => r.path) ?? [];
-  const pageTitle = (page: PageInput) => {
-    const fromNav = page.routes.map(r => navFor(r.path)?.label).find(Boolean);
-    return fromNav ?? page.analysis?.header.title ?? words(page.component);
-  };
+  // Each page's and frame's title, once: what it declares (`@agentTitle`), held to the rule once.
+  const titles = new Map(pages.map(page => [page, titleOf(page, navFor, errors)]));
+  const pageTitle = (page: PageInput) => titles.get(page)!;
 
   // Surfaces of controls.
   const controlSurfaces = new Map<
@@ -771,9 +771,6 @@ function stateDescription(actions: readonly ManifestAction[]): string {
   return parts.join(' ');
 }
 
-/** The fewest routes listed before a surface on every page under one path is said to be there instead. */
-const LISTED_ROUTES = 3;
-
 /**
  * Where a frame or a shared component is, when that is on every page: of the
  * app ("every page"), or under one path ("every page under /dashboard"), as
@@ -811,6 +808,37 @@ function pageDescription(page: PageInput, title: string, allRoutes: readonly str
     return `${title}: the app's frame, around ${everyPage(where, allRoutes) ?? `the pages at ${where.join(', ')}`}. Its controls are there whatever page is open.`;
   }
   return null;
+}
+
+/** The most characters an `@agentTitle` takes: a title names a page in a few words, as a menu label does. */
+export const AGENT_TITLE_MAX_CHARS = 60;
+
+/**
+ * What a page or a frame is called. A page: what its component declares
+ * (`@agentTitle`), else its menu label (the first of its routes the menu
+ * has), else its header's title, else its component's name. A frame: what
+ * its component declares, else its header's title, else its component's
+ * name — never the menu label of a page it frames, since it frames them all.
+ * A declaration that names nothing is reported, and the title derived as if
+ * there were none.
+ */
+function titleOf(page: PageInput, navFor: (route: string) => NavEntry | undefined, errors: Finding[]): string {
+  const declared = page.analysis?.agentTitle;
+  if (declared) {
+    const { text, file, line } = declared;
+    const what = page.frame ? 'frame' : 'page';
+    if (text !== null && text.length <= AGENT_TITLE_MAX_CHARS) return text;
+    errors.push({
+      file,
+      line,
+      message:
+        text === null
+          ? `${page.component}'s @agentTitle says nothing: write the ${what}'s title after it, or remove it`
+          : `${page.component}'s @agentTitle "${text}" is ${text.length} characters, over ${AGENT_TITLE_MAX_CHARS}: name the ${what} in a few words, as a menu label does, and say what it is for with @agentDescription`,
+    });
+  }
+  const fromNav = page.frame ? undefined : page.routes.map(r => navFor(r.path)?.label).find(Boolean);
+  return fromNav ?? page.analysis?.header.title ?? words(page.component);
 }
 
 /**

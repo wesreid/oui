@@ -1,5 +1,14 @@
 # @ouispec/agent-worker
 
+## 0.64.1
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/bindings@0.31.0
+  - @ouispec/agent-core@0.64.1
+  - @ouispec/agent-events@0.64.1
+
 ## 0.64.0
 
 ### Patch Changes
