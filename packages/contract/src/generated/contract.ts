@@ -2835,6 +2835,23 @@ export type AgentEvalShownRoutes = readonly string[];
  */
 export type AgentEvalShownQuery = Readonly<Record<string, string | number | boolean>>;
 
+/**
+ * What the page's address must hold, every part of it at once: the query parameters it writes
+ * (`present`), those it leaves out (`absent`), and those it holds at a value (`equals`).
+ */
+export interface AgentEvalAddressCondition {
+  /** Query parameters the address writes, each with a value that is not empty. */
+  present?: readonly string[];
+  /** Query parameters the address leaves out, or writes empty. */
+  absent?: readonly string[];
+  /**
+   * Query parameters the address holds at these values, each read as the page's declared query
+   * reads it (`readQuery`, its default for one the address leaves out), or as written when the
+   * page declares none, as `shown`'s `query` is read.
+   */
+  equals?: AgentEvalShownQuery;
+}
+
 /** A surface of the page: its actions, and what it reports. */
 export interface AgentEvalPageSurface {
   id: string;
@@ -3011,6 +3028,20 @@ export interface AgentEvalPageControl {
    * given to the address. Not for a list's control (`rows`).
    */
   query?: string;
+  /**
+   * What it shows when its value follows several of the address's query parameters, as a date
+   * range's period shows `custom` while the address holds `from` and `to` and no `period`: the
+   * `value` of the first rule whose `when` the address holds, read before `query` and `value`,
+   * again whenever the page goes to another address. When none holds, it shows what `query`
+   * reads, else its `value` (or the value a run last gave it). A run still writes only its
+   * `query`. Not for a list's control (`rows`); each parameter named must be one a page's
+   * declared query takes.
+   */
+  shows?: readonly {
+    when: AgentEvalAddressCondition;
+    /** What it shows while the address holds `when`. */
+    value: unknown;
+  }[];
   /** What it is called on screen. Default: the manifest's title. */
   title?: string;
   /** Its live value schema (its options, its range), within the manifest's. */

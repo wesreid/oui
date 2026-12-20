@@ -207,6 +207,29 @@ describe('agent-evals.json: what a page shows, and a control that follows the ad
     expect(contractProblems('agent-evals.json', suiteWith({ ...page, problems: [{ problems: [{ kind: 'x' }] }] })).length).toBeGreaterThan(0);
     expect(contractProblems('agent-evals.json', suiteWith({ ...page, controls: { a: { query: '' } } })).length).toBeGreaterThan(0);
   });
+
+  it('accepts a control whose value follows several parameters, by rules on what the address holds', () => {
+    const period = {
+      query: 'period',
+      value: 'today',
+      shows: [
+        { when: { present: ['from', 'to'], absent: ['period'] }, value: 'custom' },
+        { when: { equals: { view: 'chart', compact: true, size: 2 } }, value: { label: 'Chart' } },
+      ],
+    };
+    expect(contractProblems('agent-evals.json', suiteWith({ at: '/report', controls: { 'report.period': period } }))).toEqual([]);
+  });
+
+  it('refuses a rule with no value, an empty or unknown condition, an empty list of parameters, and no rules', () => {
+    const problems = (shows: unknown) => contractProblems('agent-evals.json', suiteWith({ at: '/report', controls: { 'report.period': { shows } } }));
+    const at = '/page/controls/report.period/shows';
+    expect(problems([{ when: { present: ['from'] } }])).toContain(`${at}/0 must have required property 'value'`);
+    expect(problems([{ when: {}, value: 'custom' }])).toContain(`${at}/0/when must NOT have fewer than 1 properties`);
+    expect(problems([{ when: { missing: ['from'] }, value: 'custom' }])).toContain(`${at}/0/when has "missing", which the contract does not define`);
+    expect(problems([{ when: { absent: [] }, value: 'custom' }])).toContain(`${at}/0/when/absent must NOT have fewer than 1 items`);
+    expect(problems([{ when: { present: [''] }, value: 'custom' }]).length).toBeGreaterThan(0);
+    expect(problems([])).toContain(`${at} must NOT have fewer than 1 items`);
+  });
 });
 
 describe('oui-manifest.json: the displays a page shows', () => {

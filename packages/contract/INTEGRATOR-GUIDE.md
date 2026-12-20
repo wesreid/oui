@@ -1273,6 +1273,20 @@ scenarios:
 
 **Filters in the address.** A control bound to a query parameter (`query`: the name the page's `defineQuery` declares) shows the address's value, read as the page's `readQuery` reads it (its default when the address leaves it out, else the control's `value`). It follows the address when `app.navigate` goes to the page with another query, and a run writes the value it is given to the address, as the page's `writeQuery` does, so what is shown at that query follows too. The declarations are your manifest's, as the generator records them in `app.navigate`'s `query`; a parameter no page declares fails the page.
 
+**A value that follows several parameters.** Some controls show a value no single parameter holds: a date range's period shows "Custom dates" while the address holds `from` and `to` and no `period`. Give the control `shows`, a list of rules, each a `when` the address must hold and the `value` the control shows while it does:
+
+```yaml
+controls:
+  report.period:
+    query: period          # a run still writes ?period
+    value: today
+    shows:
+      - when: { present: [from, to], absent: [period] }
+        value: custom
+```
+
+`when` holds when the address writes each of `present` with a value that is not empty, leaves out (or writes empty) each of `absent`, and holds each of `equals` at its value, read as `shown`'s `query` is read (with the page's declared query, its defaults included). The first rule that holds decides, read again whenever the page goes to another address; when none holds, the control shows what `query` reads, else its `value` (or the value a run last gave it). A run writes only the control's own `query`, so choosing `week` writes `?period=week` and the rule above no longer holds. A list's control (`rows`) takes no `shows`; a rule that names a parameter no page's query declares, or one both `present` and `absent`, fails the page, and a malformed rule fails the suite with its path.
+
 ```yaml
 page:
   at: /dashboard
@@ -1418,6 +1432,7 @@ The package ships an example: a fake dealer tool set, with scenarios for disclos
 > |---|---|---|---|
 > | `value` | any |  | What it shows when the page opens. |
 > | `query` | string |  | The query parameter of the page's address it shows, as a page that reads its filters with `readQuery` and writes them with `writeQuery` does: on a page whose declared query (the manifest's `app.navigate`) takes it, its value is the address's, read as the declaration reads it (its default when the address leaves it out; `value` when there is none), it follows the address whenever the page goes to another, and a run writes the value it is given to the address. |
+> | `shows` | { when: AgentEvalAddressCondition, value: any }[] |  | What it shows when its value follows several of the address's query parameters, as a date range's period shows `custom` while the address holds `from` and `to` and no `period`: the `value` of the first rule whose `when` the address holds, read before `query` and `value`, again whenever the page goes to another address. |
 > | `title` | string |  | What it is called on screen. |
 > | `valueSchema` | object |  | Its live value schema (its options, its range), within the manifest's. |
 > | `disabled` | boolean |  | It cannot be used: it is not offered. |
