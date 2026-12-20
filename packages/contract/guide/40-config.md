@@ -25,7 +25,7 @@ The generator reads every setting from `oui.config.json` at the app's root; path
 }
 ```
 
-`shell` names the app's frame where no route renders it (a layout route's element is one without being named), each part on the routes it is given (`routes`, default every page). A frame, and a component the pages share, says where it is in its description: on every page, or on every page under one path (`/dashboard`) when it is on all of them and on more than three, else the routes themselves. The manifest's `routes` list them all either way.
+`shell` names the app's frame where no route renders it (a layout route's element is one without being named), each part on the routes it is given (`routes`, default every page). A layout route's element may be named too: it is the same frame, on the layout's routes unless its entry gives `routes`. A component is either a page or a frame: one the routes also render as a page, or a second frame of the same name, fails the generation with both places named. A frame, and a component the pages share, says where it is in its description: on every page, or on every page under one path (`/dashboard`) when it is on all of them and on more than three, else the routes themselves. The manifest's `routes` list them all either way.
 
 `apiSpec` names the OpenAPI 3 document inside the installed API client package, never a sibling checkout, so the generator reads exactly the spec of the client version the app installs. Every `mutate` effect names one of its `operationId`s.
 

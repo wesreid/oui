@@ -62,10 +62,54 @@ export function scopeKey(gates: readonly string[], allows?: GateFilter): string 
 }
 
 /**
+ * The most routes a generated text lists one by one: a surface on more pages
+ * than this says where it is in fewer words (a frame's line on the map, a
+ * frame's or a shared part's description).
+ */
+export const LISTED_ROUTES = 3;
+
+/** How many sections a frame's line on the map names before "…". */
+export const FRAME_SECTIONS_NAMED = 3;
+
+/**
+ * Where a frame is, as its line on the app's map says it: its routes, when it
+ * frames `LISTED_ROUTES` or fewer; else how many pages it frames and the
+ * sections they are under (each route's first segment, `/` for the root),
+ * those with the most pages first, then by name, "…" after
+ * `FRAME_SECTIONS_NAMED`: "37 pages (/settings, /reports, /people, …)". Every
+ * framed page has its own line on the map, so listing them on the frame's
+ * line would only say them twice.
+ */
+export function framedPages(routes: readonly string[]): string {
+  if (routes.length <= LISTED_ROUTES) return routes.join(', ');
+  const sections = new Map<string, number>();
+  for (const route of routes) {
+    const first = route.split('/').find(Boolean);
+    const section = first === undefined ? '/' : `/${first}`;
+    sections.set(section, (sections.get(section) ?? 0) + 1);
+  }
+  const ordered = [...sections.entries()].sort(([a, n], [b, m]) => m - n || a.localeCompare(b)).map(([section]) => section);
+  const named = ordered.slice(0, FRAME_SECTIONS_NAMED);
+  return `${routes.length} pages (${named.join(', ')}${ordered.length > named.length ? ', …' : ''})`;
+}
+
+/** A frame's line on the map before what it says and offers: `Around <where> (<title>)` (`framedPages`). */
+export function frameMapHead(line: { title: string; routes: readonly string[] }): string {
+  return `Around ${framedPages(line.routes)} (${line.title})`;
+}
+
+/** What follows a page's or a frame's line on the map: what it says it is for first, then what it offers. */
+function saidAndOffered(line: { says?: string; offers?: string }): string {
+  if (line.says) return `: ${line.says}${line.offers ? ` ${line.offers}` : ''}`;
+  return line.offers ? `: ${line.offers}` : '';
+}
+
+/**
  * The app's map as text, from its lines (`GeneratedKnowledge.map`): a page's
  * line with the route `routeOf` gives it, or left out when it gives none; a
- * heading only when a page line under it is shown. Without `routeOf`, every
- * page with its own route: the map's `overview.content`.
+ * heading only when a page line under it is shown; a frame's line around the
+ * routes it holds (`frameMapHead`). Without `routeOf`, every page with its own
+ * route: the map's `overview.content`.
  */
 export function appMapContent(
   lines: readonly AppMapLine[],
@@ -81,9 +125,12 @@ export function appMapContent(
         out.push(heading);
         heading = null;
       }
-      // What the page says it is for comes first; what it offers follows it.
-      const said = line.says ? `: ${line.says}${line.offers ? ` ${line.offers}` : ''}` : line.offers ? `: ${line.offers}` : '';
-      out.push(`${'  '.repeat(line.depth)}- ${line.title} ${route}${line.from !== undefined ? ` (from ${line.from})` : ''}${said}`);
+      out.push(`${'  '.repeat(line.depth)}- ${line.title} ${route}${line.from !== undefined ? ` (from ${line.from})` : ''}${saidAndOffered(line)}`);
+      continue;
+    }
+    if (line.kind === 'frame') {
+      heading = null;
+      out.push(`${frameMapHead(line)}${saidAndOffered(line)}`);
       continue;
     }
     // A heading waits for a page line under it; any other line ends what it heads.
@@ -295,6 +342,15 @@ export function scopeKnowledge(knowledge: GeneratedKnowledge, allows?: GateFilte
               if (says === line.says) return [line];
               const { says: _says, ...rest } = line;
               return [says ? { ...line, says } : rest];
+            }
+            if (line.kind === 'frame') {
+              // Around the pages the session may see, said as it sees them; gone when it may see none of them.
+              const routes = line.routes.filter(route => !scope.shut.has(route));
+              if (!routes.length) return [];
+              const { says: _says, offers: _offers, ...rest } = line;
+              const says = line.says === undefined ? '' : scopeText(line.says, scope);
+              const offers = line.offers === undefined ? '' : scopeText(line.offers, scope);
+              return [{ ...rest, routes, ...(says ? { says } : {}), ...(offers ? { offers } : {}) }];
             }
             const text = scopeText(line.text, scope);
             return text ? [{ ...line, text }] : [];

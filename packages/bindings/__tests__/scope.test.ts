@@ -173,6 +173,46 @@ describe('what a page says it is for, on its line of the map (`says`)', () => {
   });
 });
 
+describe('a frame around some of the pages, on its line of the map', () => {
+  // Around the people pages, the reports and the help: five routes, more than are listed.
+  const around: AppMapLine[] = [
+    { kind: 'heading', text: 'Main:' },
+    { kind: 'page', surface: 'page:HomePage', depth: 0, title: 'Home', route: '/' },
+    {
+      kind: 'frame',
+      surface: 'shell:AppShell',
+      title: 'App Shell',
+      routes: ['/clients/:id', '/help', '/people/:id', '/reports', '/campaigns'],
+      says: 'The frame of the signed-in pages; its search finds a report on /reports.',
+      offers: 'Search',
+    },
+    { kind: 'frame', surface: 'shell:ReportsLayout', title: 'Reports Layout', routes: ['/reports'], offers: 'Export' },
+    { kind: 'text', text: 'Go to any page by its address.' },
+  ];
+  const withFrames: GeneratedKnowledge = { ...knowledge, overview: { ...knowledge.overview, content: appMapContent(around) }, map: around };
+
+  it('says how many pages it frames and the sections they are under, or its routes when there are three or fewer', () => {
+    expect(appMapContent(around).split('\n')).toEqual([
+      'Main:',
+      '- Home /',
+      'Around 5 pages (/campaigns, /clients, /help, …) (App Shell): The frame of the signed-in pages; its search finds a report on /reports. Search',
+      'Around /reports (Reports Layout): Export',
+      'Go to any page by its address.',
+    ]);
+  });
+
+  it('counts only the routes the session may see, and is left out when it may see none', () => {
+    expect(scopeKnowledge(withFrames, only('people')).overview.content.split('\n')).toEqual([
+      'Main:',
+      '- Home /',
+      // What names a page the session may not see goes from what it says.
+      'Around /help, /people/:id (App Shell): Search',
+      'Go to any page by its address.',
+    ]);
+    expect(scopeKnowledge(withFrames, only('campaigns', 'clients', 'people', 'reports')).overview.content).toBe(appMapContent(around));
+  });
+});
+
 describe('a page’s summary or detail all of whose sentences name a page the session may not see', () => {
   it('is said by the page’s name and its open routes, never as it was', () => {
     const leading: GeneratedKnowledge = {

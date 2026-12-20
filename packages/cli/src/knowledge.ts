@@ -36,6 +36,7 @@ import {
   type ReachStep,
   type RoomCatalogData,
   appMapContent,
+  frameMapHead,
   type AppMapLine,
   type EngineKnowledge,
   type EngineUse,
@@ -609,8 +610,12 @@ interface MapLine {
   capabilities: Capability[];
   /** The line without what it offers. */
   head: string;
-  /** For a frame's line: the whole line is text, not a page's. */
-  frame?: true;
+  /**
+   * For a frame's line: `everywhere`, what is on every page, a line of text;
+   * `around`, a frame around some of the pages, a `frame` line its routes are
+   * kept in, so a session is told only of those it may see.
+   */
+  frame?: 'everywhere' | 'around';
   /**
    * The first sentence of what the page tells the assistant it is for
    * (`@agentDescription`): the head ends with it, and what the page offers
@@ -795,12 +800,12 @@ export function appMapLines(
   const everywhere = frames.filter(f => f.routes.includes('*'));
   if (everywhere.length) {
     const actions = surfaces.filter(s => s.kind !== 'navigation' && s.kind !== 'page' && (s.kind === 'shell' ? everywhere.some(f => f.surface === s.id) : s.routes.includes('*'))).flatMap(s => s.actions);
-    const line: MapLine = { page: everywhere[0], depth: 0, via: [], capabilities: capabilitiesOf(actions), head: 'On every page (the app’s frame)', frame: true };
+    const line: MapLine = { page: everywhere[0], depth: 0, via: [], capabilities: capabilitiesOf(actions), head: 'On every page (the app’s frame)', frame: 'everywhere' };
     lines.push(line);
     out.push(line);
   }
   for (const frame of frames.filter(f => !f.routes.includes('*'))) {
-    const line: MapLine = { page: frame, depth: 0, via: [], capabilities: capabilitiesFor(frame, true), ...mapHead(frame, `Around ${frame.routes.join(', ')} (${frame.title})`), frame: true };
+    const line: MapLine = { page: frame, depth: 0, via: [], capabilities: capabilitiesFor(frame, true), ...mapHead(frame, frameMapHead(frame)), frame: 'around' };
     lines.push(line);
     out.push(line);
   }
@@ -872,7 +877,17 @@ export function appMapLines(
   const asLine = (part: string | MapLine): AppMapLine => {
     if (typeof part === 'string') return headings.has(part) ? { kind: 'heading', text: part } : { kind: 'text', text: part };
     const offers = text.get(part);
-    if (part.frame) return { kind: 'text', text: offers ? `${part.head}${joint(part)}${offers}` : part.head };
+    if (part.frame === 'everywhere') return { kind: 'text', text: offers ? `${part.head}${joint(part)}${offers}` : part.head };
+    if (part.frame === 'around') {
+      return {
+        kind: 'frame',
+        surface: part.page.surface,
+        title: part.page.title,
+        routes: [...part.page.routes],
+        ...(part.says !== undefined ? { says: part.says } : {}),
+        ...(offers ? { offers } : {}),
+      };
+    }
     return {
       kind: 'page',
       surface: part.page.surface,

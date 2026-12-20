@@ -125,7 +125,7 @@
       }
     },
     "shell": {
-      "description": "The app's frame: components mounted around the pages rather than by a route (a sidebar, a top bar, a phone tab bar, a toast host). Each becomes a `shell:` surface offered on the routes it frames, and its controls are enforced as a page's are, unless listed in `unbound`. Default none.",
+      "description": "The app's frame: components mounted around the pages rather than by a route (a sidebar, a top bar, a phone tab bar, a toast host). Each becomes a `shell:` surface offered on the routes it frames, and its controls are enforced as a page's are, unless listed in `unbound`. A layout route's element is a frame without being named here; named, it is that same frame. A component the routes render as a page is not a frame. Default none.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/ShellEntry"
@@ -207,7 +207,7 @@
           "pattern": "\\S"
         },
         "routes": {
-          "description": "The route patterns it frames. Default every route (`*`).",
+          "description": "The route patterns it frames. Default: the routes of the layout route whose element it is, when the routes render it around pages; else every route (`*`).",
           "type": "array",
           "items": {
             "type": "string"

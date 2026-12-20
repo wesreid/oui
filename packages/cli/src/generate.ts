@@ -28,6 +28,8 @@ import {
   loadModels,
   loadNav,
   loadRoutes,
+  frameConflict,
+  layoutOrigin,
   loadShell,
   personOnlyLookup,
 } from './inputs.js';
@@ -137,9 +139,13 @@ export async function generate(config: GeneratorConfig, options: GenerateOptions
     page.routes.push(route);
   }
 
-  // The frame around the pages: analysed as a page is, offered wherever it frames.
-  const frame = (component: string, paths: readonly string[], declaration: ts.Node | null) => {
-    if (pages.has(component)) throw new Error(`${component} is both a page and the frame around pages`);
+  // The frame around the pages: analysed as a page is, offered wherever it frames. A component is a
+  // page or a frame, never both, and one frame of a name: its surface is named after it.
+  const frameOrigins = new Map<string, string>();
+  const frame = (component: string, paths: readonly string[], declaration: ts.Node | null, origin: string) => {
+    const before = pages.get(component);
+    if (before) throw new Error(frameConflict(component, origin, before, frameOrigins.get(component)));
+    frameOrigins.set(component, origin);
     pages.set(component, {
       component,
       routes: paths.map(path => ({ path, component, declaration })),
@@ -147,12 +153,15 @@ export async function generate(config: GeneratorConfig, options: GenerateOptions
       frame: true,
     });
   };
-  const shell = loadShell(source, config);
-  for (const s of shell) frame(s.component, s.routes, s.declaration);
-  // A layout route's element frames the pages under it, when it has anything of its own.
+  const shell = loadShell(source, config, routes.layouts);
+  for (const s of shell) frame(s.component, s.routes, s.declaration, s.origin);
+  // A layout route's element frames the pages under it, when it has anything of its own; one the
+  // `shell` names is that frame already.
+  const named = new Set(shell.flatMap(s => (s.layout ? [s.layout] : [])));
   for (const layout of routes.layouts) {
-    if (!source.isAppFile(layout.declaration.getSourceFile())) continue;
-    if (holdsAnything(analyze(layout.declaration))) frame(layout.component, layout.routes, layout.declaration);
+    if (named.has(layout) || !source.isAppFile(layout.declaration.getSourceFile())) continue;
+    if (holdsAnything(analyze(layout.declaration)))
+      frame(layout.component, layout.routes, layout.declaration, layoutOrigin(layout, source));
   }
 
   // Pages the assistant is never on: no surface, nothing enforced, and only where nothing of the assistant's is.

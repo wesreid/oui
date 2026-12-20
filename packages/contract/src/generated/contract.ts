@@ -1352,6 +1352,24 @@ export type AppMapLine = {
   says?: string;
   /** What it offers, as the map was fitted to `mapChars`. */
   offers?: string;
+} | {
+  kind: 'frame';
+  /** The frame's `shell:` surface. */
+  surface: string;
+  /**
+   * The frame's title: its component's `@agentTitle`, else its header's title, else its
+   * component's name.
+   */
+  title: string;
+  /** Every route it frames. */
+  routes: readonly string[];
+  /**
+   * What the frame tells the assistant it is for (its component's `@agentDescription`): its
+   * first sentence.
+   */
+  says?: string;
+  /** What it offers, as the map was fitted to `mapChars`. */
+  offers?: string;
 };
 
 /** A task recipe the UI implies, as the assistant's prompt shows a workflow. */
@@ -1737,7 +1755,8 @@ export interface OuiConfigFile {
    * The app's frame: components mounted around the pages rather than by a route (a sidebar, a
    * top bar, a phone tab bar, a toast host). Each becomes a `shell:` surface offered on the
    * routes it frames, and its controls are enforced as a page's are, unless listed in
-   * `unbound`. Default none.
+   * `unbound`. A layout route's element is a frame without being named here; named, it is that
+   * same frame. A component the routes render as a page is not a frame. Default none.
    */
   shell?: readonly ShellEntry[];
 }
@@ -1764,7 +1783,10 @@ export interface ShellEntry {
   module: string;
   /** The export that is the frame's component. */
   export: string;
-  /** The route patterns it frames. Default every route (`*`). */
+  /**
+   * The route patterns it frames. Default: the routes of the layout route whose element it is,
+   * when the routes render it around pages; else every route (`*`).
+   */
   routes?: readonly string[];
 }
 

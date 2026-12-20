@@ -151,6 +151,13 @@ export interface FoundQuery {
   declaration: unknown;
 }
 
+/** A doc-comment tag a page's component declares (`@agentDescription`, `@agentTitle`): its text, null when empty, and where it is written. */
+export interface DeclaredTag {
+  text: string | null;
+  file: string;
+  line: number;
+}
+
 export interface PageAnalysis {
   controls: FoundControl[];
   /** The queries the page reads from its address, each declaration once. */
@@ -173,7 +180,17 @@ export interface PageAnalysis {
    * wherever the build describes the page: its surface, its knowledge and the
    * app's map. Null when the component declares none.
    */
-  agentDescription: { text: string | null; file: string; line: number } | null;
+  agentDescription: DeclaredTag | null;
+  /**
+   * What the page or frame is called, declared for the assistant: the
+   * `@agentTitle` tag of its component's doc comment, with where it is written
+   * (`text` is null when the tag says nothing). When it names the page, it is
+   * the page's title in place of its menu label, its header's title or its
+   * component's name, wherever the build names the page: its surface, its
+   * knowledge, the app's map, its address and every reach step through it.
+   * Null when the component declares none.
+   */
+  agentTitle: DeclaredTag | null;
   /** Displays of facts, each with its binding. */
   displays: FoundDisplay[];
   /** Interactive design-system controls with no binding. */
@@ -322,6 +339,7 @@ export class PageAnalyzer {
       header: { title: null, subtitles: [] },
       doc: componentDoc(pageDecl),
       agentDescription: null,
+      agentTitle: null,
       displays: [],
       unbound: [],
       errors: [],
@@ -335,15 +353,14 @@ export class PageAnalyzer {
     };
     this.nonAgentReasons = result.nonAgent;
     this.importsChecked = new Set();
-    const declared = componentAgentDescription(pageDecl);
-    if (declared) {
-      const sf = declared.tag.getSourceFile();
-      result.agentDescription = {
-        text: declared.text,
-        file: this.source.rel(sf),
-        line: sf.getLineAndCharacterOfPosition(declared.tag.getStart()).line + 1,
-      };
-    }
+    const declared = (name: string): DeclaredTag | null => {
+      const found = componentDocTag(pageDecl, name);
+      if (!found) return null;
+      const sf = found.tag.getSourceFile();
+      return { text: found.text, file: this.source.rel(sf), line: sf.getLineAndCharacterOfPosition(found.tag.getStart()).line + 1 };
+    };
+    result.agentDescription = declared(AGENT_DESCRIPTION_TAG);
+    result.agentTitle = declared(AGENT_TITLE_TAG);
     const seen = new Set<string>();
     this.walk(
       pageDecl,
@@ -2343,12 +2360,15 @@ export function componentDoc(decl: ts.Node): string | null {
 /** The JSDoc tag a page's component declares its description for the assistant with. */
 export const AGENT_DESCRIPTION_TAG = 'agentDescription';
 
+/** The JSDoc tag a page's or a frame's component declares its title with. */
+export const AGENT_TITLE_TAG = 'agentTitle';
+
 /**
- * The `@agentDescription` tag of the doc comment on a page's component: its
- * text, whitespace folded to single spaces, or null when the tag is empty. Null
- * when the component's doc comment has no such tag.
+ * A tag of the doc comment on a page's component (`@agentDescription`,
+ * `@agentTitle`): its text, whitespace folded to single spaces, or null when
+ * the tag is empty. Null when the component's doc comment has no such tag.
  */
-export function componentAgentDescription(decl: ts.Node): { text: string | null; tag: ts.JSDocTag } | null {
+export function componentDocTag(decl: ts.Node, name: string): { text: string | null; tag: ts.JSDocTag } | null {
   // A component declared as a variable keeps its comment on the statement.
   const holder =
     ts.isVariableDeclaration(decl) && ts.isVariableDeclarationList(decl.parent) && ts.isVariableStatement(decl.parent.parent)
@@ -2356,7 +2376,7 @@ export function componentAgentDescription(decl: ts.Node): { text: string | null;
       : decl;
   for (const doc of ts.getJSDocCommentsAndTags(holder)) {
     if (!ts.isJSDoc(doc)) continue;
-    const tag = doc.tags?.find(t => t.tagName.text === AGENT_DESCRIPTION_TAG);
+    const tag = doc.tags?.find(t => t.tagName.text === name);
     if (!tag) continue;
     const text = (ts.getTextOfJSDocComment(tag.comment) ?? '').replace(/\s+/g, ' ').trim();
     return { text: text || null, tag };

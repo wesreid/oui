@@ -2576,7 +2576,7 @@ export const CONTRACT_SCHEMAS = {
         "description": "One line of the app's map.",
         "oneOf": [
           {
-            "description": "A line shown whatever the session may see: the map's opening, the app's frame, how to go to a page.",
+            "description": "A line shown whatever the session may see: the map's opening, what is on every page (the app's frame), how to go to a page.",
             "type": "object",
             "properties": {
               "kind": {
@@ -2651,6 +2651,46 @@ export const CONTRACT_SCHEMAS = {
               "depth",
               "title",
               "route"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "The line of a frame around some of the pages (a layout route's element, or a `shell` entry given its routes): `Around <where> (<title>)`, then `: <says>` and ` <offers>` when it says what it is for, else `: <offers>` when it offers something. `<where>` is its routes when it frames three or fewer, else how many pages it frames and the sections they are under, those with the most pages first (`37 pages (/settings, /reports, /people, …)`): each framed page has its own line, so the map does not list them twice. Shown with only the routes open to the session, and left out when none is.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "frame"
+              },
+              "surface": {
+                "description": "The frame's `shell:` surface.",
+                "type": "string"
+              },
+              "title": {
+                "description": "The frame's title: its component's `@agentTitle`, else its header's title, else its component's name.",
+                "type": "string"
+              },
+              "routes": {
+                "description": "Every route it frames.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              "says": {
+                "description": "What the frame tells the assistant it is for (its component's `@agentDescription`): its first sentence.",
+                "type": "string"
+              },
+              "offers": {
+                "description": "What it offers, as the map was fitted to `mapChars`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "surface",
+              "title",
+              "routes"
             ],
             "additionalProperties": false
           }
@@ -3403,7 +3443,7 @@ export const CONTRACT_SCHEMAS = {
         }
       },
       "shell": {
-        "description": "The app's frame: components mounted around the pages rather than by a route (a sidebar, a top bar, a phone tab bar, a toast host). Each becomes a `shell:` surface offered on the routes it frames, and its controls are enforced as a page's are, unless listed in `unbound`. Default none.",
+        "description": "The app's frame: components mounted around the pages rather than by a route (a sidebar, a top bar, a phone tab bar, a toast host). Each becomes a `shell:` surface offered on the routes it frames, and its controls are enforced as a page's are, unless listed in `unbound`. A layout route's element is a frame without being named here; named, it is that same frame. A component the routes render as a page is not a frame. Default none.",
         "type": "array",
         "items": {
           "$ref": "#/$defs/ShellEntry"
@@ -3485,7 +3525,7 @@ export const CONTRACT_SCHEMAS = {
             "pattern": "\\S"
           },
           "routes": {
-            "description": "The route patterns it frames. Default every route (`*`).",
+            "description": "The route patterns it frames. Default: the routes of the layout route whose element it is, when the routes render it around pages; else every route (`*`).",
             "type": "array",
             "items": {
               "type": "string"
