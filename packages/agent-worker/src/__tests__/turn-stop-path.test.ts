@@ -133,7 +133,13 @@ const turn = (stopWatch: TurnStopWatch, history: TurnHistoryMessage[] = []): Age
 });
 
 /** Runs a turn, recording what was stored and what was announced, in order. */
-async function run(options: { stop: ReturnType<typeof stopSource>; tools?: RegisteredTool[]; history?: TurnHistoryMessage[]; store?: () => Promise<void> }) {
+async function run(options: {
+  stop: ReturnType<typeof stopSource>;
+  tools?: RegisteredTool[];
+  history?: TurnHistoryMessage[];
+  store?: () => Promise<void>;
+  extra?: Partial<AgentWorkerConfig>;
+}) {
   const order: string[] = [];
   let stored: TurnMessage[] | null = null;
   let storedAs: unknown = null;
@@ -151,6 +157,7 @@ async function run(options: { stop: ReturnType<typeof stopSource>; tools?: Regis
         }
       }),
     },
+    ...options.extra,
     beforeTurnComplete: async ({ newMessages, stopped }) => {
       await options.store?.();
       // A store that takes a moment: the announcement must not overtake it.
@@ -225,6 +232,31 @@ describe.each(['throws', 'ends'] as const)('a stop during the model’s answer, 
     expect(announced[0]).toMatchObject({ stopReason: 'superseded', rounds: 1 });
     // The step that ended reported its tokens; the one the stop cut short did not.
     expect(result.usage).toMatchObject({ promptTokens: 100, completionTokens: 10, totalTokens: 110 });
+  });
+
+  it("with textOf 'final-round', stores the finished working step's calls without its text, and the step it was in whole", async () => {
+    const stop = stopSource();
+    const rename: RegisteredTool = {
+      name: 'rename',
+      description: 'Renames the draft.',
+      inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string' } } },
+      execute: async (input) => ({ success: true, data: { renamed: input.title } }),
+    };
+    script = async function* (api) {
+      yield 'Renaming. ';
+      await api.opts.tools.rename.execute({ title: 'Launch plan' }, { toolCallId: 'call-1' });
+      await api.step('Renaming. ', [{ toolName: 'rename', toolCallId: 'call-1', input: { title: 'Launch plan' } }]);
+      yield 'Done. Now the notes';
+      setTimeout(() => stop.fire('superseded'), 5);
+      await api.aborted;
+    };
+    const { stored } = await run({ stop, tools: [rename], extra: { textOf: 'final-round' } });
+
+    expect(stored).toEqual([
+      { role: 'assistant', content: null, toolCalls: [{ id: 'call-1', name: 'rename', arguments: { title: 'Launch plan' } }] },
+      { role: 'tool', content: JSON.stringify({ renamed: 'Launch plan' }), toolCallId: 'call-1', name: 'rename' },
+      { role: 'assistant', content: 'Done. Now the notes', stopped: { reason: 'superseded', at: 1_700_000_000_000 } },
+    ]);
   });
 });
 

@@ -7,7 +7,7 @@
  * run. Nothing here reads the model stream's own results, which do not
  * survive an abort, so it is the same whatever way the abort surfaces.
  */
-import { turnStoppedNote, type TurnStoppedMarker } from '@ouispec/agent-core';
+import { turnStoppedNote, workingSteps, type TextOf, type TurnStoppedMarker } from '@ouispec/agent-core';
 import type { TurnMessage } from '../types.js';
 import { resultText, stoppedWhileRunning } from './results.js';
 import { answerWithoutState } from '../ui/page-state-at-end.js';
@@ -44,6 +44,11 @@ const asArguments = (input: unknown): Record<string, unknown> =>
  * conversation never holds two user messages with nothing between them. The
  * exception is a turn a take-over stopped (`taken_over`): it stores nothing,
  * since the conversation already holds the take-over.
+ *
+ * With `textOf: 'final-round'`, a step that called tools and was followed by
+ * another, the step the stop cut short included, keeps its calls and not its
+ * text: it wrote working text (agent-core's `workingSteps`). The stop ends
+ * the turn, so the last step stored is its final round and keeps its words.
  */
 export function stoppedTurnMessages(recorded: {
   steps: readonly RecordedStep[];
@@ -51,8 +56,10 @@ export function stoppedTurnMessages(recorded: {
   /** Every piece of reply text the turn streamed, in order. */
   streamedText: string;
   marker: TurnStoppedMarker;
+  /** Which text is the turn's reply (`AgentWorkerConfig.textOf`). Default `all`. */
+  textOf?: TextOf;
 }): TurnMessage[] {
-  const { steps, calls, streamedText, marker } = recorded;
+  const { steps, calls, streamedText, marker, textOf = 'all' } = recorded;
   const byId = new Map(calls.map((call) => [call.toolCallId, call]));
   const messages: TurnMessage[] = [];
 
@@ -80,16 +87,18 @@ export function stoppedTurnMessages(recorded: {
   const finished = new Set<string>();
   let finishedText = 0;
   for (const step of steps) {
-    push(step.text, step.toolCalls);
     finishedText += step.text.length;
     for (const call of step.toolCalls) finished.add(call.toolCallId);
   }
   // The step the turn was in: the text streamed since the last step ended, and
-  // the calls no finished step holds.
-  push(
-    streamedText.length > finishedText ? streamedText.slice(finishedText) : '',
-    calls.filter((call) => !finished.has(call.toolCallId)),
-  );
+  // the calls no finished step holds. One with neither stores nothing.
+  const inProgress: RecordedStep = {
+    text: streamedText.length > finishedText ? streamedText.slice(finishedText) : '',
+    toolCalls: calls.filter((call) => !finished.has(call.toolCallId)),
+  };
+  const stored = inProgress.text.trim() || inProgress.toolCalls.length > 0 ? [...steps, inProgress] : [...steps];
+  const working = textOf === 'final-round' ? workingSteps(stored, (step) => step.toolCalls.length > 0) : stored.map(() => false);
+  stored.forEach((step, i) => push(working[i] ? '' : step.text, step.toolCalls));
 
   let last: TurnMessage | undefined;
   for (let i = messages.length - 1; i >= 0 && !last; i--) if (messages[i].role === 'assistant') last = messages[i];

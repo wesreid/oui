@@ -17,6 +17,8 @@ import {
   type ApprovalPreview,
   type StaffSpeaker,
   type TurnStoppedMarker,
+  isWorkingRound,
+  workingSteps,
 } from '@ouispec/agent-core';
 import {
   createAgentTurnRunner,
@@ -85,7 +87,10 @@ export interface EvalTurnRecord {
   customer: string;
   /** Everything the agent said in the turn, as it was stored and sent: its text, and a readback. */
   reply: string;
-  /** What it wrote while it worked: the text of each step it went on from, before that step's calls (`workingOf`). */
+  /**
+   * What it wrote while it worked: the text of each step it went on from, before that step's calls (`workingOf`).
+   * For an agent set to `textOf: 'final-round'`, which stores none, as it was streamed (`workingStreamed`).
+   */
   working: string;
   /** Its calls, in order; `via: 'trailer'` on one written into the response after the reply (agent-worker's trailer tools). */
   toolCalls: Array<{ name: string; args: Record<string, unknown>; via?: 'trailer' }>;
@@ -293,6 +298,7 @@ const AGENT_PARTS = [
   'modelProviderOptions',
   'forcedToolChoice',
   'requireReplyBeforeChoice',
+  'textOf',
 ] as const satisfies ReadonlyArray<keyof EvalAgentConfig>;
 
 /** Only the parts a turn runs with: anything else a product's configuration carries (its storage, its realtime server) stays out. */
@@ -349,15 +355,38 @@ const replyOf = (messages: readonly TurnMessage[]) =>
 /**
  * What a stored turn wrote while it worked, in order: the text of each step
  * that called a tool and was followed by another step, written before its
- * calls. The turn's last step is its answer, or the text before the card or
- * approval it ended on, so it is never part of it.
+ * calls (agent-core's `workingSteps`, the rule the worker's `textOf` keeps to).
+ * The turn's last step is its answer, or the text before the card or approval
+ * it ended on, so it is never part of it. A turn stored by a worker set to
+ * `textOf: 'final-round'` keeps none: this is empty for it.
  */
 export const workingOf = (messages: readonly TurnMessage[]): string => {
   const steps = messages.filter((m) => m.role === 'assistant');
+  const working = workingSteps(steps, (m) => (m.toolCalls?.length ?? 0) > 0);
   return steps
-    .slice(0, -1)
-    .filter((m) => (m.toolCalls?.length ?? 0) > 0 && m.content?.trim())
+    .filter((m, i) => working[i] && m.content?.trim())
     .map((m) => m.content!.trim())
+    .join('\n\n');
+};
+
+/**
+ * What a turn wrote while it worked, as it was streamed (`agent:token` by
+ * round, `agent:round_end`): the text of each round that called tools and
+ * that the turn went on after (agent-core's `isWorkingRound`), in order. The
+ * same as `workingOf` reads from the stored turn, for a worker that stores
+ * none (`textOf: 'final-round'`).
+ */
+export const workingStreamed = (events: ReadonlyArray<{ event: string; data: Record<string, unknown> }>, turnId: string): string => {
+  const textOf = new Map<number, string>();
+  const working: number[] = [];
+  for (const { event, data } of events) {
+    if (data.turnId !== turnId || typeof data.step !== 'number') continue;
+    if (event === AGENT_SOCKET_EVENTS.TOKEN && typeof data.text === 'string') textOf.set(data.step, (textOf.get(data.step) ?? '') + data.text);
+    if (event === AGENT_SOCKET_EVENTS.ROUND_END && isWorkingRound({ calledTools: data.calledTools === true, final: data.final === true })) working.push(data.step);
+  }
+  return working
+    .map((step) => textOf.get(step)?.trim() ?? '')
+    .filter(Boolean)
     .join('\n\n');
 };
 
@@ -496,6 +525,7 @@ export async function runEvalCase(config: AgentEvalConfig, target: EvalCaseTarge
     ...(agent.modelProviderOptions !== undefined ? { modelProviderOptions: agent.modelProviderOptions } : {}),
     ...(agent.forcedToolChoice !== undefined ? { forcedToolChoice: agent.forcedToolChoice } : {}),
     ...(agent.requireReplyBeforeChoice ? { requireReplyBeforeChoice: true } : {}),
+    ...(agent.textOf && agent.textOf !== 'all' ? { textOf: agent.textOf } : {}),
     ...(agent.uiActions !== undefined ? { uiActions: agent.uiActions } : {}),
     // In a matrix: the candidate, and the judge whose verdicts the recording holds.
     ...(candidate ? { candidate, ...(config.judgeModel ? { judge: config.judgeModel.id } : {}) } : {}),
@@ -679,7 +709,8 @@ export async function runEvalCase(config: AgentEvalConfig, target: EvalCaseTarge
       kind,
       customer: payload.content,
       reply,
-      working: workingOf(messages),
+      // A worker that keeps only the final rounds' text stores none written while working: it is read from the stream.
+      working: agent.textOf === 'final-round' ? workingStreamed(emit.events, turnId) : workingOf(messages),
       toolCalls,
       approval: pending ? { tool: pending.tool, args: pending.args, preview: pending.preview } : null,
       held: stopReason === 'taken_over' && modelRequests === before,

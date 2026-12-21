@@ -1,5 +1,22 @@
 # @ouispec/agent-react
 
+## 0.67.0
+
+### Minor Changes
+
+- Which of a turn's text is its reply: `textOf: 'all' | 'final-round'` (default `all`, unchanged).
+
+  A round that called tools and was followed by another wrote working text ("Let me look that up"). One rule says which rounds those are, in agent-core: `isWorkingRound({ calledTools, final })` and `workingSteps(steps, calledTools, ended?)`, with `TEXT_OF` and `readTextOf`. agent-evals' `workingOf` now reads through it.
+
+  - agent-worker: under `textOf: 'final-round'`, once a working round ends, its text is left out of the stored turn: `beforeTurnComplete`, `afterRound` and a stopped turn. The round's tool calls and their results are kept. Its text is also left out of what the turn has said: a tool policy's `replyText`, and `requireReplyBeforeChoice` with its rescue that promotes a second empty choice's context. `agent:token` streaming is unchanged under either setting. Nothing in a model's stream says a round will call a tool before its text has ended, so no text is held back. `createAgentTurnRunner` refuses a `textOf` it does not know.
+  - agent-react: `AgentClientConfig.textOf`. With `final-round`, a turn's live message marks its working text (`AgentMessage.workingChars`) when a working round's `round_end` arrives. Nothing shown is removed.
+  - agent-evals: `textOf` is part of an agent's configuration and its recording's fingerprint when not `all`. For such an agent, what a turn wrote while it worked is read from the stream (`workingStreamed`), since the worker stores none.
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/agent-core@0.67.0
+
 ## 0.66.0
 
 ### Patch Changes

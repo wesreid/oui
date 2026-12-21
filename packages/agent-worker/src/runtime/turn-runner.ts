@@ -517,6 +517,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
             ...(config.forcedToolChoice === false ? { forcedToolChoice: false } : {}),
             ...(config.turnContextPlacement ? { turnContextPlacement: config.turnContextPlacement } : {}),
             ...(config.requireReplyBeforeChoice ? { requireReplyBeforeChoice: true } : {}),
+            ...(config.textOf && config.textOf !== 'all' ? { textOf: config.textOf } : {}),
             toolTimeoutMs,
             turnDeadlineMs,
             ...(config.handBackReserveMs !== undefined ? { handBackReserveMs: config.handBackReserveMs } : {}),

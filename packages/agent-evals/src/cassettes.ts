@@ -87,6 +87,8 @@ export interface FingerprintInputs {
   forcedToolChoice?: boolean;
   /** Whether a choice waits for a reply: it can add a step to a turn. */
   requireReplyBeforeChoice?: boolean;
+  /** Which text is the reply: it changes what a choice waiting for one reads, and what later turns are given of this one. */
+  textOf?: string;
   uiActions?: unknown;
   /** In a model matrix: the candidate, as it shapes what is sent, and the judge's id. */
   candidate?: Pick<EvalCandidate, 'id' | 'providerOptions' | 'capabilities'>;
@@ -116,7 +118,7 @@ export function fingerprintedUiActions(uiActions: unknown): unknown {
 }
 
 export function fingerprint(inputs: FingerprintInputs): string {
-  const { systemPrompt, tools, channel, suite, scenario, page, modelProviderOptions, forcedToolChoice, requireReplyBeforeChoice, uiActions, candidate, judge } = inputs;
+  const { systemPrompt, tools, channel, suite, scenario, page, modelProviderOptions, forcedToolChoice, requireReplyBeforeChoice, textOf, uiActions, candidate, judge } = inputs;
   const shaped = {
     systemPrompt,
     tools: [...tools]
@@ -142,6 +144,7 @@ export function fingerprint(inputs: FingerprintInputs): string {
     ...(modelProviderOptions !== undefined ? { modelProviderOptions } : {}),
     ...(forcedToolChoice !== undefined ? { forcedToolChoice } : {}),
     ...(requireReplyBeforeChoice ? { requireReplyBeforeChoice } : {}),
+    ...(textOf && textOf !== 'all' ? { textOf } : {}),
     ...(uiActions !== undefined ? { uiActions: fingerprintedUiActions(uiActions) } : {}),
     ...(candidate ? { candidate: { id: candidate.id, providerOptions: candidate.providerOptions ?? null, capabilities: candidate.capabilities } } : {}),
     ...(judge !== undefined ? { judge } : {}),

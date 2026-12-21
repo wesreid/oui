@@ -1,4 +1,5 @@
 import type { AgentRuntimeConfig } from './types.js';
+import { readTextOf } from '@ouispec/agent-core';
 import { resolveCommunicationStyle } from '../prompt/rules/communication.js';
 import { resolveNarration, resolveNarrationDefault } from '../prompt/rules/narration.js';
 import { readTurnContextPlacement } from '../step-messages.js';
@@ -49,6 +50,8 @@ export function assertAgentRuntimeConfig<TDb>(config: Partial<AgentRuntimeConfig
   if (config.persona) resolveNarrationDefault(config.persona.overrides?.narration, config.persona.overrides?.narrationDefault);
   // So does a turn context placement the worker does not know.
   readTurnContextPlacement(config.turnContextPlacement);
+  // So does a setting for which text is the reply that it does not know.
+  readTextOf(config.textOf);
   // So does a page digest setting that is neither a function nor false.
   readStateDigestSetting(config.uiActions?.stateDigest);
   readStateDigestId(config.uiActions?.stateDigestId);
