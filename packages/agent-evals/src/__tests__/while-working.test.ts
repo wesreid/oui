@@ -12,7 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { AgentEvalSuite } from '@ouispec/contract';
 import type { TurnMessage } from '@ouispec/agent-worker';
 import type { ChatRequest, ScriptedReply } from '@ouispec/agent-worker/testing';
-import { check, runEvals, workingOf, type EvalTurnRecord } from '../run.js';
+import { check, runEvals, workingOf, workingStreamed, type EvalTurnRecord } from '../run.js';
 import { matchersOf } from '../suite.js';
 import { configFor, lastRole, lastUser, recordWith, scratch } from './support.js';
 
@@ -44,6 +44,26 @@ describe('workingOf: what a turn wrote while it worked', () => {
     ];
     expect(workingOf(endsOnCard)).toBe('');
     expect(workingOf([])).toBe('');
+  });
+});
+
+describe('workingStreamed: what a turn wrote while it worked, as streamed', () => {
+  it('is the text of each round that called tools and went on, in order, and nothing of another turn', () => {
+    const t = 'turn-1';
+    const events = [
+      { event: 'agent:token', data: { turnId: t, step: 0, text: 'Let me check ' } },
+      { event: 'agent:token', data: { turnId: t, step: 0, text: 'T1.' } },
+      { event: 'agent:round_end', data: { turnId: t, step: 0, calledTools: true, final: false } },
+      { event: 'agent:round_end', data: { turnId: t, step: 1, calledTools: true, final: false } },
+      { event: 'agent:token', data: { turnId: t, step: 2, text: '\n\nNow the second unit.' } },
+      { event: 'agent:round_end', data: { turnId: t, step: 2, calledTools: true, final: false } },
+      { event: 'agent:token', data: { turnId: 'turn-0', step: 0, text: 'An earlier turn.' } },
+      { event: 'agent:round_end', data: { turnId: 'turn-0', step: 0, calledTools: true, final: false } },
+      { event: 'agent:token', data: { turnId: t, step: 3, text: '\n\nT1 is $10,000.' } },
+      { event: 'agent:round_end', data: { turnId: t, step: 3, calledTools: false, final: true } },
+    ];
+    expect(workingStreamed(events, t)).toBe('Let me check T1.\n\nNow the second unit.');
+    expect(workingStreamed([], t)).toBe('');
   });
 });
 
@@ -132,6 +152,22 @@ describe('a case held to what it writes while it works, recorded and replayed (a
     const replayed = await runEvals(config);
     expect(replayed.mode).toBe('replay');
     expect(replayed.failed).toBe(0);
+  });
+
+  it("records what was written while working from the stream for a worker set to textOf 'final-round', which stores none", async () => {
+    const { dir, cleanup } = scratch();
+    dirs.push(cleanup);
+    const base = configFor(dir, { suites: [SUITE], channels: { web_chat: { approvals: 'ui' } } });
+    const config = { ...base, agent: async (context: Parameters<typeof base.agent>[0]) => ({ ...(await base.agent(context)), textOf: 'final-round' as const }) };
+    const recorded = (await recordWith(narrating, () => runEvals(config, { mode: 'record' }))).result;
+    expect(recorded.cases.map((c) => [c.scenario, c.passed, c.failures])).toEqual([
+      ['explains', true, []],
+      ['results-only', true, []],
+    ]);
+    const explains = recorded.cases.find((c) => c.scenario === 'explains')!;
+    // The reply is the final round's words: the working text was not stored.
+    expect(explains.turns[0]).toMatchObject({ working: 'For a price we use the stock lookup. Let me check T1.', reply: 'T1 is $10,000.' });
+    expect(recorded.cases.find((c) => c.scenario === 'results-only')!.turns[0].working).toBe('');
   });
 
   it('fails an agent that does the opposite, by name, in each case', async () => {

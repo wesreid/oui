@@ -26,7 +26,7 @@ import type { ConversationHold, TakeoverChange } from '@ouispec/agent-core';
 import type { AttachmentRef, MessageInput, TurnEndReason, TurnStopPayload, TurnStoppedReason, TurnStopResult } from '@ouispec/agent-core';
 import { useComposerAttachments, type TakeForSend } from './attachments.js';
 import type { AgentProtocolEvent } from '@ouispec/agent-core';
-import { ALL_AGENT_SOCKET_EVENTS, parseSocketEvent } from '@ouispec/agent-core';
+import { ALL_AGENT_SOCKET_EVENTS, isWorkingRound, parseSocketEvent } from '@ouispec/agent-core';
 import type { SocketLike } from '@ouispec/agent-core';
 import { browserTimeZone } from './time-zone.js';
 import { createSocketIOSocket } from './socketio.js';
@@ -469,6 +469,18 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
         }
         // Don't update message content — leave the existing text visible.
         break;
+
+      case 'round_end': {
+        // With `textOf: 'final-round'`, a round that called tools and went on wrote working text: the turn's
+        // message marks how far it reaches. Nothing is taken from what is shown; the stored history holds none.
+        if (configRef.current.textOf !== 'final-round' || !isWorkingRound(event)) break;
+        if (!ofLiveTurn(event.turnId)) break;
+        const workingChars = streamBufferRef.current.trimEnd().length;
+        if (workingChars === 0) break;
+        const msgId = `msg_${event.turnId}`;
+        setMessages(prev => prev.map(m => (m.id === msgId ? { ...m, workingChars } : m)));
+        break;
+      }
 
       case 'intent_call':
         if (!ofLiveTurn(event.turnId)) break;

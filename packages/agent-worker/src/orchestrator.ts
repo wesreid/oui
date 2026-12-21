@@ -93,7 +93,16 @@ import { handoffTool } from './handoff/handoff-tool.js';
 import { AttachmentGuard } from './attachments/guard.js';
 import { attachmentDataNote, turnAttachmentParts, withReferenceLines, withTurnAttachments, withoutLeftOut } from './attachments/content.js';
 import { attachmentTools } from './attachments/tools.js';
-import { acceptsMediaType, attachmentIdsIn, attachmentNameForModel, misplacedAttachmentInputs, type AttachmentRef } from '@ouispec/agent-core';
+import {
+  acceptsMediaType,
+  attachmentIdsIn,
+  attachmentNameForModel,
+  isWorkingRound,
+  misplacedAttachmentInputs,
+  readTextOf,
+  workingSteps,
+  type AttachmentRef,
+} from '@ouispec/agent-core';
 
 const ATTACHMENT_LIST_HINT = 'attachment_list lists the files that can.';
 import {
@@ -578,8 +587,14 @@ export async function runAgentTurn(
    * policy is told the turn has said (`ToolPolicyContext.replyText`), and what
    * `requireReplyBeforeChoice` reads. `streamedText` is the room's copy, sent
    * as it is coalesced, and can trail a tool call the model makes after it.
+   * With `textOf: 'final-round'`, a round's text is taken back out of it when
+   * the round ends having written working text.
    */
   let replyText = '';
+  /** Which text is the turn's reply (`AgentWorkerConfig.textOf`). */
+  const textOf = readTextOf(config.textOf);
+  /** Where the round being written starts in `replyText`. */
+  let roundReplyStart = 0;
   /**
    * The calls of this turn that did not run, by call id, with why: refused,
    * invalid, denied, or a call to a tool its step did not offer. Every check
@@ -2521,7 +2536,7 @@ export async function runAgentTurn(
         ...(continued?.persisted ?? []),
         ...(resumed?.persisted ?? []),
         ...(prefetched?.persisted ?? []),
-        ...convertResponseToTurnMessages({ steps: withRepliesFromCards(endedSteps) }, executedToolResults),
+        ...convertResponseToTurnMessages({ steps: withRepliesFromCards(withoutWorkingText(endedSteps, false)) }, executedToolResults),
       ];
       const answer: unknown = hook({ rounds, newMessages, ...(pageAtStart ? { pageAtStart } : {}) });
       if (answer instanceof Promise) answer.catch(failed);
@@ -2774,6 +2789,10 @@ export async function runAgentTurn(
           !declined &&
           (!calledTools || recordedSteps.length >= maxRounds || endsAfterRound(text, toolCalls ?? []));
         roundEnds.push({ at: stepTextReported, calledTools, final, paragraph: !!text && calledTools });
+        // Under `textOf: 'final-round'`, what a round wrote while the turn worked is not the turn's reply: a
+        // policy, and a choice waiting for a reply, read only the final rounds' words. It was streamed all the same.
+        if (textOf === 'final-round' && isWorkingRound({ calledTools, final })) replyText = replyText.slice(0, roundReplyStart);
+        roundReplyStart = replyText.length;
         // Sent now when the stream has already delivered the round's text; else when it has.
         await endReachedRounds();
         // The turn so far, for the host to keep as it runs: its calls have their results by now. A declined
@@ -3023,6 +3042,20 @@ export async function runAgentTurn(
     ...(resumed ? { resumed: resumed.record } : {}),
   });
 
+  /**
+   * The steps as the turn stores them. Under `textOf: 'final-round'`, a step
+   * that wrote working text (agent-core's `workingSteps`) keeps its calls and
+   * their results, and not its text. `ended`: whether the turn is over, its
+   * last step its final round; while it runs, every step so far that called
+   * tools was a working one.
+   */
+  function withoutWorkingText<S extends ConvertableStep>(all: S[], ended: boolean): S[] {
+    if (textOf !== 'final-round') return all;
+    const working = workingSteps(all, (step) => step.toolCalls.length > 0, ended);
+    // A step is the model SDK's object, read through getters: copy what is stored of it, not its own fields.
+    return all.map((step, i) => (working[i] && step.text ? ({ text: '', toolCalls: step.toolCalls, content: step.content } as unknown as S) : step));
+  }
+
   /** A step whose choice's card said the reply stores it as the step's text, as the person read it. */
   function withRepliesFromCards<S extends { text?: string; toolCalls?: ReadonlyArray<{ toolCallId: string }> }>(all: S[]): S[] {
     if (repliesFromCards.size === 0) return all;
@@ -3042,11 +3075,14 @@ export async function runAgentTurn(
     ...convertResponseToTurnMessages(
       {
         steps: withRepliesFromCards(
-          outputLimited
-            ? [...steps, { text: OUTPUT_LIMIT_REPLY, toolCalls: [] }]
-            : declinedStep
-              ? [...steps.filter((step) => step !== declinedStep), { text: REFUSED_REPLY, toolCalls: [] }]
-              : steps,
+          withoutWorkingText(
+            outputLimited
+              ? [...steps, { text: OUTPUT_LIMIT_REPLY, toolCalls: [] }]
+              : declinedStep
+                ? [...steps.filter((step) => step !== declinedStep), { text: REFUSED_REPLY, toolCalls: [] }]
+                : steps,
+            true,
+          ),
         ),
       },
       executedToolResults,
@@ -3197,7 +3233,7 @@ export async function runAgentTurn(
       ...(earlier.continued?.persisted ?? []),
       ...(earlier.resumed?.persisted ?? []),
       ...(prefetchedOnStop?.persisted ?? []),
-      ...stoppedTurnMessages({ steps: recordedSteps, calls: [...recordedCalls.values()], streamedText, marker }),
+      ...stoppedTurnMessages({ steps: recordedSteps, calls: [...recordedCalls.values()], streamedText, marker, textOf }),
     ];
     const unsettled = [...recordedCalls.values()].filter((call) => call.text === null).map((call) => call.toolName);
 

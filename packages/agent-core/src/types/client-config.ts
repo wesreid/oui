@@ -16,6 +16,7 @@ import type { ViewAnnotationState } from './api-surface.js';
 import type { ApprovalContinuation, ApprovalGrant } from '../approvals/types.js';
 import type { ResumeContinuation, SettledWorkSource } from '../turns/resume.js';
 import type { TurnStoppedMarker } from '../turns/types.js';
+import type { TextOf } from '../turns/working-text.js';
 import type { AttachmentLimits, AttachmentRef } from '../attachments/types.js';
 import type { MessageInput } from '../message-input/index.js';
 import type { ConversationHold, StaffSpeaker, TakeoverChange } from '../takeover/index.js';
@@ -415,6 +416,17 @@ export interface AgentClientConfig {
    * Useful for analytics, logging, or custom side effects.
    */
   onEvent?: (event: AgentProtocolEvent) => void;
+
+  /**
+   * Which of a turn's text is its reply: set it to the worker's own `textOf`
+   * (agent-worker). Default `all`. With `final-round`, a turn's live message
+   * marks the text the turn wrote while it worked (`AgentMessage.workingChars`)
+   * as each round that called tools ends with the turn going on (`round_end`,
+   * `final: false`), so a host can show it as the stored history will: the
+   * worker stores no working text. Text is shown as it streams either way,
+   * and none the person has seen is taken away.
+   */
+  textOf?: TextOf;
 
   /**
    * What each tool's action is called on screen, by tool name

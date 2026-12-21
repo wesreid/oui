@@ -14,7 +14,7 @@ import type { UIActionChannel } from './ui/channel.js';
 import type { ApprovalStoreClient } from './approvals/client.js';
 import type { ApprovalHooks } from './approvals/hooks.js';
 import type { AgentTurnChannel } from './runtime/turn-info.js';
-import type { ApprovalContinuation, ResumeContinuation } from '@ouispec/agent-core';
+import type { ApprovalContinuation, ResumeContinuation, TextOf } from '@ouispec/agent-core';
 import type { ResumedTurn } from './resume/resumed-calls.js';
 import type { TurnContextPlacement } from './step-messages.js';
 import type { StateDigestSetting } from './ui/state-digest.js';
@@ -117,6 +117,20 @@ export interface AgentWorkerConfig {
    * shows the reply as the answer and the card as the question that follows it.
    */
   requireReplyBeforeChoice?: boolean;
+  /**
+   * Which of a turn's text is its reply (agent-core's `TEXT_OF`). Default `all`.
+   * `final-round`: a round that called tools and was followed by another
+   * wrote working text ("Let me look that up"). It is streamed as it is
+   * written (`agent:token`), exactly as under `all`, since nothing in the
+   * provider's stream says a round will call a tool before its text has
+   * ended; but once the round ends (`agent:round_end` with `final: false`)
+   * its text is no longer the turn's: it is left out of what the tool policy
+   * and `requireReplyBeforeChoice` read as the turn's reply, and the turn is
+   * stored without it, its calls and their results kept. The turn's reply is
+   * then its final rounds' words, which is what a history read back later
+   * shows.
+   */
+  textOf?: TextOf;
   /** Optional turn policy for product-specific step control. */
   turnPolicy?: TurnPolicy;
   /**

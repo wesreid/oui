@@ -64,6 +64,14 @@ export interface AgentMessage {
   toolCall?: AgentToolCallState;
   isStreaming?: boolean;
   /**
+   * On a turn's assistant message, with `textOf: 'final-round'`
+   * (`AgentClientConfig.textOf`): how much of `content`, from its start, the
+   * turn wrote while it worked, before the rounds that called tools and went
+   * on. The rest is its final words. Absent when it wrote none, and on a
+   * message read from the stored history, which holds none.
+   */
+  workingChars?: number;
+  /**
    * Set on the assistant message of a turn that was stopped: by
    * the person, or by a newer message. What it had said is kept.
    */

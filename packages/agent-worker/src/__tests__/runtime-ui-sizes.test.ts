@@ -64,6 +64,27 @@ describe('the runtime config', () => {
     );
   });
 
+  it('passes textOf to the turn when the host sets final-round, none when it does not (the default, all), and refuses one it does not know', async () => {
+    const base = {
+      model: 'provider/model-id',
+      realtime: { url: 'http://127.0.0.1:1', apiKey: 'realtime-key' },
+      systemPrompt: () => 'You help.',
+      tools: [],
+      getDb: async () => ({}),
+      getHistory: async () => [],
+      persistMessages: async () => {},
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+    };
+    const payload = { turnId: 't3', conversationId: 'c1', userId: 'u1', accountId: 'a1', socketRoom: 'agent:turn:t3', content: 'Hello' } as never;
+    await createAgentTurnRunner<object>({ ...base, textOf: 'final-round' }).run(payload);
+    expect(seen.at(-1)?.textOf).toBe('final-round');
+    await createAgentTurnRunner<object>({ ...base, textOf: 'all' }).run(payload);
+    expect(seen.at(-1)).not.toHaveProperty('textOf');
+    await createAgentTurnRunner<object>(base).run(payload);
+    expect(seen.at(-1)).not.toHaveProperty('textOf');
+    expect(() => createAgentTurnRunner<object>({ ...base, textOf: 'last' as never })).toThrow(/textOf must be one of all, final-round, not "last"/);
+  });
+
   it('passes a knowledge placement to the turn when the host sets one, none when it does not, and refuses one it does not know', async () => {
     const base = {
       model: 'provider/model-id',
