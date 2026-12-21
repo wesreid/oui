@@ -2503,6 +2503,32 @@ export async function runAgentTurn(
   let outputLimited = false;
   // The step the model declined (finish reason `content-filter`): counted, never stored or given back.
   let declinedStep: SegmentStep | null = null;
+  /** Every step of the turn that has ended, but one the model declined: what the host is handed after each round (`afterRound`). */
+  const endedSteps: SegmentStep[] = [];
+  /**
+   * Hands the host the turn's messages so far, in the form `beforeTurnComplete`
+   * is given them (`afterRound`). Never awaited, and nothing it throws or
+   * rejects with reaches the turn.
+   */
+  const handRoundToHost = (rounds: number): void => {
+    const hook = config.afterRound;
+    if (!hook) return;
+    const failed = (err: unknown) =>
+      log('error', 'agent:turn', 'afterRound failed; the turn goes on without it', { turnId, rounds, error: err instanceof Error ? err.message : String(err) });
+    try {
+      const newMessages = [
+        ...expired.persisted,
+        ...(continued?.persisted ?? []),
+        ...(resumed?.persisted ?? []),
+        ...(prefetched?.persisted ?? []),
+        ...convertResponseToTurnMessages({ steps: withRepliesFromCards(endedSteps) }, executedToolResults),
+      ];
+      const answer: unknown = hook({ rounds, newMessages, ...(pageAtStart ? { pageAtStart } : {}) });
+      if (answer instanceof Promise) answer.catch(failed);
+    } catch (err) {
+      failed(err);
+    }
+  };
 
   // A resumed turn with nothing left to report (every request it named left out) calls no model: it
   // ends at once, complete, having stored nothing of its own.
@@ -2725,7 +2751,8 @@ export async function runAgentTurn(
           instructions: instructionsFor(offered),
         };
       },
-      onStepEnd: async ({ text, toolCalls, usage: stepUsage, finishReason, rawFinishReason }) => {
+      onStepEnd: async (ended) => {
+        const { text, toolCalls, usage: stepUsage, finishReason, rawFinishReason } = ended;
         stepTextReported += text?.length ?? 0;
         const calledTools = (toolCalls?.length ?? 0) > 0;
         recordedSteps.push({
@@ -2749,6 +2776,11 @@ export async function runAgentTurn(
         roundEnds.push({ at: stepTextReported, calledTools, final, paragraph: !!text && calledTools });
         // Sent now when the stream has already delivered the round's text; else when it has.
         await endReachedRounds();
+        // The turn so far, for the host to keep as it runs: its calls have their results by now. A declined
+        // step is never stored; one cut off having said and called nothing adds nothing; and the round that
+        // ends the turn is followed at once by `beforeTurnComplete`, with the whole turn.
+        if (!declined) endedSteps.push(ended);
+        if (!final && !cutOff && !declined) handRoundToHost(recordedSteps.length);
         log('info', 'agent:llm', 'Step completed', {
           turnId,
           turnClass,
