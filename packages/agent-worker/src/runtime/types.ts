@@ -530,15 +530,16 @@ export interface AgentRuntimeConfig<TDb = IntegratorDb> {
    * each call followed by its result. Replace what an earlier checkpoint of the
    * same turn stored (key it by `turnId`).
    *
-   * - The turn does not wait for it: the model goes on to its next round at
-   *   once. Checkpoints are written one at a time, in order; one that comes
+   * - The model does not wait for it: it goes on to its next round at once. Checkpoints are written one at a time, in order; one that comes
    *   while another is being written waits, and a newer one takes its place
    *   (each holds the whole turn so far).
    * - What it throws or rejects with is logged, and the turn goes on.
    * - `persistMessages` is still called once, at the turn's end, with the whole
    *   turn, and is what the turn is: replace the checkpointed messages with
-   *   it. It waits for a checkpoint still being written, and none starts after
-   *   it, so a checkpoint never lands after the turn's own store.
+   *   it. It waits for a checkpoint still being written, up to 5 s, and none
+   *   starts after it. One that takes longer is logged and left behind, and may
+   *   still land after the turn's own store: have it write nothing over a turn
+   *   already stored.
    * - A speculative turn's checkpoints wait with its stored messages until it
    *   is taken; a cancelled one's are never written.
    * - A turn that fails keeps what its last checkpoint stored, and

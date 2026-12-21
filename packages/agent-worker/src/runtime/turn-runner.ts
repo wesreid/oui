@@ -44,6 +44,13 @@ export interface CategorizedError {
  */
 export const TURN_DEADLINE_EXCEEDED = 'TURN_DEADLINE_EXCEEDED';
 
+/**
+ * How long a checkpoint (`checkpointMessages`) is waited for. One that has not
+ * settled by then is logged and left behind, so a store that hangs never keeps
+ * the turn from its own.
+ */
+const CHECKPOINT_WAIT_MS = 5_000;
+
 export type TurnOutcome =
   | { status: 'completed'; turnId: string; rounds: number }
   /** The turn was stopped: what it had produced is stored, and the client was told. */
@@ -438,17 +445,25 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
         const checkpoints = checkpointHook
           ? createCheckpoints<Pick<Stored, 'newMessages' | 'pageAtStart'> & { rounds: number }>(async (turn) => {
               const write = async () => {
+                let timer: ReturnType<typeof setTimeout> | undefined;
                 try {
-                  await checkpointHook({
-                    turnId,
-                    conversationId,
-                    messages: turn.newMessages,
-                    rounds: turn.rounds,
-                    ...(turn.pageAtStart ? { pageAtStart: turn.pageAtStart } : {}),
-                    db,
-                  });
+                  await Promise.race([
+                    checkpointHook({
+                      turnId,
+                      conversationId,
+                      messages: turn.newMessages,
+                      rounds: turn.rounds,
+                      ...(turn.pageAtStart ? { pageAtStart: turn.pageAtStart } : {}),
+                      db,
+                    }),
+                    new Promise<never>((_resolve, reject) => {
+                      timer = setTimeout(() => reject(new Error(`not written within ${CHECKPOINT_WAIT_MS} ms`)), CHECKPOINT_WAIT_MS);
+                    }),
+                  ]);
                 } catch (err) {
                   logger.warn('[agent-sdk] checkpointMessages failed; the turn goes on', { turnId, rounds: turn.rounds, error: messageOf(err) });
+                } finally {
+                  clearTimeout(timer);
                 }
               };
               await (gate ? gate.defer(write) : write());

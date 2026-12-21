@@ -193,6 +193,16 @@ describe('the turn runner’s checkpointMessages', () => {
     expect(persistMessages.mock.calls[0][0].messages).toHaveLength(5);
   });
 
+  it('leaves a checkpoint that never settles behind, and the turn is still stored', async () => {
+    const warn = vi.fn();
+    const { run, persistMessages } = runner({ checkpointMessages: () => new Promise<void>(() => {}), logger: { ...quiet, warn } });
+
+    expect(await run.run(PAYLOAD)).toMatchObject({ status: 'completed', rounds: 3 });
+    expect(persistMessages).toHaveBeenCalledTimes(1);
+    expect(persistMessages.mock.calls[0][0].messages).toHaveLength(5);
+    expect(warn).toHaveBeenCalledWith('[agent-sdk] checkpointMessages failed; the turn goes on', expect.objectContaining({ error: 'not written within 5000 ms' }));
+  }, 15_000);
+
   it('is refused when it is not a function, before any turn', () => {
     expect(() => runner({ checkpointMessages: 'yes' as never })).toThrow('[agent-sdk] checkpointMessages must be a function');
   });
