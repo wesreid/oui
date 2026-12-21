@@ -337,6 +337,29 @@ export interface AgentItem {
    * from its manifest). Shown with the row in the page state.
    */
   description?: string;
+  /**
+   * When the row is, or was, due (an invoice's due date, a task's deadline), as the app's own
+   * data says: typed, so an agent ranks rows by lateness without reading on-screen text. Shown
+   * with the row in the page state, and kept on its index row when a long list is shortened.
+   */
+  due?: AgentItemDue;
+}
+
+/**
+ * A row's due date, typed. Both fields come from the app's own data: OUI never computes
+ * `overdue` from `at` or the clock.
+ */
+export interface AgentItemDue {
+  /**
+   * When the row is, or was, due: an ISO-8601 date-time with seconds and its offset (RFC 3339),
+   * like `2026-03-01T17:00:00Z` or `2026-03-01T09:00:00.000-08:00`.
+   */
+  at: string;
+  /**
+   * True once `at` has passed, as the app's own data decides it (an invoice paid on time is not
+   * overdue after its date).
+   */
+  overdue: boolean;
 }
 
 /**
@@ -2825,7 +2848,7 @@ export interface AgentEvalShown {
   facts: Readonly<Record<string, string | number | boolean>>;
   /**
    * The row of a list it describes, when it is one of many (a card each): how the page state's
-   * `x-rows` addresses and indexes it.
+   * `x-rows` addresses and indexes it. Its `due` gives the row a typed due date.
    */
   item?: AgentItem;
   routes?: AgentEvalShownRoutes;
@@ -3075,6 +3098,8 @@ export interface AgentEvalPageControl {
     key: string;
     title: string;
     description?: string;
+    /** When the row is, or was, due, as the row's `item` carries it. */
+    due?: AgentItemDue;
     value?: unknown;
   }[];
   /** Where it is mounted, when not wherever its surface is. */

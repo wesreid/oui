@@ -145,7 +145,21 @@ A page then declares what each use means, with values the generator can read wit
 
 **Binding values are build-time constants.** The generator reads them from source: a literal, a `const` it can follow, a property of a constant object, a template literal or `+` over those, or a single-literal type read through the type checker. A value built by a call (`t('save')`) fails the build, naming the binding. A field's `hint` and `placeholder` join its tool description the same way.
 
-**Rows.** A control rendered once per row of a list carries `item: { key, title, description? }`. `description` says what the row is when only the running app knows (a model's parameters). The action then takes the row as `item`.
+**Rows.** A control rendered once per row of a list carries `item: { key, title, description?, due? }`. `description` says what the row is when only the running app knows (a model's parameters). The action then takes the row as `item`.
+
+**A row's due date.** A row that is due at a time (an invoice, a task, a ticket) carries it typed, as `due: { at, overdue }`, so an agent ranks rows by lateness from data instead of reading on-screen text. `at` is when the row is, or was, due, as an ISO-8601 date-time with seconds and its offset (`2026-03-01T17:00:00Z`); `overdue` is true once that time has passed, as the app's own data decides it. OUI never computes either: both come from the running app's data, as the row's key and title do.
+
+```tsx
+<InvoiceRow
+  agent={{
+    id: 'invoices.open',
+    description: 'Open the invoice',
+    item: { key: invoice.id, title: invoice.number, due: { at: invoice.dueAt, overdue: invoice.isOverdue } },
+  }}
+/>
+```
+
+The page state carries `due` with the row: a list's row (`lists`) and a display's row (`shown`, `useAgentFacts` with a binding whose `item` has one). A long list cut to index rows keeps each row's `due`, and the page digest stored history keeps writes it after the row's title, `Invoice 1042 [overdue since 2026-03-01]` or `Invoice 1043 [due 2026-04-01]` (the day as `at` writes it). A `due` the contract does not take is refused where it is checked (`@ouispec/contract/validate`, an eval suite or fixture, naming the field); at run time the page state reports the row without it, and `connectBindings` reports an `invalid-item-due` defect naming the row. `itemDueProblem`, `isItemDateTime`, `itemDue` and `itemDueText` (`@ouispec/bindings`) check and write one. A row without `due` is reported exactly as before.
 
 > **Schema:** [`agent-binding.json#/$defs/AgentItem`](schemas/agent-binding.json) · `https://schemas.closurestudio.ai/oui/v1/agent-binding.json#/$defs/AgentItem` · TypeScript: `AgentItem` from `@ouispec/contract`
 >
@@ -154,6 +168,14 @@ A page then declares what each use means, with values the generator can read wit
 > | `key` | string | yes | The id of what the row shows (a voice id, a project id). |
 > | `title` | string | yes | What the row is called on screen (the voice's name). |
 > | `description` | string |  | What this row is, when the rows' meanings are only known at run time (a model's parameters, from its manifest). |
+> | `due` | AgentItemDue |  | When the row is, or was, due (an invoice's due date, a task's deadline), as the app's own data says: typed, so an agent ranks rows by lateness without reading on-screen text. |
+
+> **Schema:** [`agent-binding.json#/$defs/AgentItemDue`](schemas/agent-binding.json) · `https://schemas.closurestudio.ai/oui/v1/agent-binding.json#/$defs/AgentItemDue` · TypeScript: `AgentItemDue` from `@ouispec/contract`
+>
+> | Field | Type | Required | What it is |
+> |---|---|---|---|
+> | `at` | string | yes | When the row is, or was, due: an ISO-8601 date-time with seconds and its offset (RFC 3339), like `2026-03-01T17:00:00Z` or `2026-03-01T09:00:00.000-08:00`. |
+> | `overdue` | boolean | yes | True once `at` has passed, as the app's own data decides it (an invoice paid on time is not overdue after its date). |
 
 **Pages.** A page is described by its header's subtitle, or, declaring none, by what it offers. Where that visible copy does not say what the assistant needs (a subtitle written for the person), the page's component says it for the assistant only, in its doc comment's `@agentDescription` tag: `/** @agentDescription Make a song with sung lyrics, or an instrumental; every take is saved to Music. */`. It is then the page's description in the manifest and the knowledge, and the app's map says its first sentence on the page's line (`says`). Under route gates it goes only where its page goes, so a session that may not see the page is never told it. It changes nothing on screen, and a page without it is described as before. A page or a frame declares what it is called the same way, with `@agentTitle`: `/** @agentTitle Ready to send */`. It is then its title in the manifest, the knowledge, the app's map and `app.navigate`, in place of its menu label, its header's title or its component's name. A frame is never titled by the menu label of a page it frames.
 
@@ -767,7 +789,7 @@ Wrap the app in `<AgentBindingProvider registry={registry}>` (from `@ouispec/bin
 - `form: 'index'` sends the page's actions as an index and not as definitions (below). It needs an agent worker that reads the index (`agent-sdk-worker` 9 or later). Leave it out for an older worker.
 - `accept` refuses any action request that arrives while the assistant has no turn in progress in this tab.
 - A disabled control is not offered, except while a job it started is still running, or for a moment after its own press disabled it (it is reported busy, not gone).
-- A control the build does not declare, or a live schema wider than the declared one, is reported through `onDefect`; the conformance kit keeps both from shipping.
+- A control the build does not declare, or a live schema wider than the declared one, is reported through `onDefect`; the conformance kit keeps both from shipping. So is a row's `due` the contract does not take (`invalid-item-due`): the page state reports that row without it.
 - One record drawn twice on a page (the same row key in two places) is one row: its key is in a row action's `item` enum once, it is counted once, and the page state lists it once, as first drawn.
 - `knowledge` (the build's `oui-knowledge.json`) lets the tab answer the assistant's app-wide search and page guide (`ui_find`, `ui_guide { page }`). Send `resolveKnowledge(knowledge, path)` as the turn's `uiKnowledge`.
 - `allows`, in a build with `routeGates`, says which gates the session may see (`(gate) => brandFeatures.has(gate)`). The navigation surface then lists only the pages open to the session, the search and the guide answer only of those, and no surface, action or observation description names another: a sentence that names a page the session may not see by its route is left out, a list of routes loses it, and a control that only goes to such a page is not offered. Give `resolveKnowledge` the same predicate (`{ allows }`) so the map and the page's knowledge the turn carries name only those pages too. It is read at each rebuild and each lookup, so a change shows on the next. Without it, every page.
@@ -787,10 +809,10 @@ A page's action definitions weigh what its whole catalogue weighs. On a studio p
   When the client sends knowledge, a fifth: `ui_guide` reads what the prompt leaves out of it. The knowledge is bounded in the prompt (12,000 characters): small entries whole, a large one cut at a line with how much is left, and workflows by name; `ui_guide` reads the rest of an entry a page at a time, or one workflow with its steps. A worker with `ui.knowledgePlacement: 'index'` keeps the page's knowledge out of the system prompt, so the prompt is the same on every page and stays cached: it lists the page's entries and workflows by title after the conversation, beside the page's state, and the assistant reads each with `ui_guide`.
 - **The page's index is in the page state the model reads,** with its own budget, so the assistant's context stays about the same size however many actions the app has.
 - **Only the newest answer carries the page's state to the model.** Every earlier answer of the turn keeps what its action did (its result, the rows it changed, what the page offers since) and says where the state is, so a turn of many actions costs about what one does, plus what each did.
-- **History keeps a digest of every page** (agent SDK 0.38). Each answer keeps `shown`, a short digest of the page it showed (the surface acted on first, each display's facts by label, each list's count and its first rows' titles, at most 600 characters), and each turn keeps one of the page its message was sent from as `pageAtStart`, which the product stores with the message and hands back in history. Both are made once and never change, so a later turn can say what an earlier page showed after the page has moved on, and every stored message still reads the same. The product chooses the digest's content, or turns it off (`uiActions.stateDigest`).
+- **History keeps a digest of every page** (agent SDK 0.38). Each answer keeps `shown`, a short digest of the page it showed (the surface acted on first, each display's facts by label, each list's count and its first rows' titles, a row's due date after its title in brackets, `[overdue since 2026-03-01]`, at most 600 characters), and each turn keeps one of the page its message was sent from as `pageAtStart`, which the product stores with the message and hands back in history. Both are made once and never change, so a later turn can say what an earlier page showed after the page has moved on, and every stored message still reads the same. The product chooses the digest's content, or turns it off (`uiActions.stateDigest`).
 - **UI actions are not counted against a per-tool quota:** they run as the person, bounded by the turn's steps and deadline. What is refused is a loop: the same call with the same input, once it has changed nothing three times in a row. Undo five times is five undos.
 - **Every answer is fitted to a byte budget before it is sent** (480 KB by default, 256 KB for a snapshot). The action's own result is kept whole. Long lists in the page's state are cut first, and the answer says where, so the assistant can read the rest with `ui_read` or a room's `query`.
-- **What a page shows keeps an index too.** A page reports its displays' facts under `shown` in its state, and a display that describes one row of a list (a card each) carries the row as `item`. The page state declares `x-rows` on `shown` (`ref: item.key`, `title: item.title`, `index: [id]`), and the bindings report each display's rows together. The manifest records each display a page or shell shows (`displays`: its binding id, title, description and the labels the build can read), so a test can name it as the build does. A page reports what it shows while its surface is mounted: while one of its controls is, or, with none mounted (a page of figures, a Home whose cards gave way to a conversation), while a display its manifest entry records reports its facts; where several pages record that display, the page at the address. Over budget, the page's own facts stay whole, and a long list of cards keeps its first rows whole and the rest as index rows (the display, the row's key and title), the rows an action just changed whole. When even the index does not fit, the list says how many rows are left out and the `ui_read` call (`path: /shown`, `offset`, `limit`) that returns exactly them, one display at a time.
+- **What a page shows keeps an index too.** A page reports its displays' facts under `shown` in its state, and a display that describes one row of a list (a card each) carries the row as `item`. The page state declares `x-rows` on `shown` (`ref: item.key`, `title: item.title`, `index: [id]`), and the bindings report each display's rows together. The manifest records each display a page or shell shows (`displays`: its binding id, title, description and the labels the build can read), so a test can name it as the build does. A page reports what it shows while its surface is mounted: while one of its controls is, or, with none mounted (a page of figures, a Home whose cards gave way to a conversation), while a display its manifest entry records reports its facts; where several pages record that display, the page at the address. Over budget, the page's own facts stay whole, and a long list of cards keeps its first rows whole and the rest as index rows (the display, the row's key and title, and its `due` when it has one), the rows an action just changed whole. A list's rows (`lists`) keep their `due` on their index rows the same way, so rows cut to the index can still be ranked by lateness. When even the index does not fit, the list says how many rows are left out and the `ui_read` call (`path: /shown`, `offset`, `limit`) that returns exactly them, one display at a time.
 - **The assistant never changes a page it cannot see.** After an answer that arrived without the page's state, or no answer, the worker runs only reads until one succeeds. After two refused changes in a row, the assistant stops and tells the person what it could not confirm.
 
 Nothing here is written per feature: the index, the outlines and the fitting are computed from the declarations.
@@ -1269,6 +1291,33 @@ scenarios:
 
 **What the page shows.** A page's numbers and a list's cards are not controls: your displays report them with `useAgentFacts`, and the page state carries them under `shown`. The fixture declares them in the same shape (`shown`: each display's `id`, `title`, `facts` by label and, for a card of a list, its row as `item`), and they are registered with the binding registry as your displays register them, so the page state reports them exactly as your tab does: by display, a long list kept as an index of its rows (`x-rows`), the rest read with `ui_read` at the display's own offset. A display is named by its binding id, which your manifest records on the page that shows it (`displays`, from 0.10): an id it does not record fails the page, a title left out is the manifest's, and an entry with no `routes` is shown where its page is. As in your tab, the page reports them while its surface is mounted: while one of its controls is (`controls`, or `allControls`), or, with none, while a display it records is shown. The problems your page areas show (`useAgentProblems`) are declared the same way (`problems`: each area's `source` and its `problems`), and reported with the page, or with the navigation surface when no page is open to report them. Either is shown only on its `routes` and while the address holds its `query` (read with the page's declared query, its defaults included), so the declined tab's cards are on the page only at `?view=declined`. A surface declared in the suite takes `shown` and `problems` too, as its `state` and `problems` observations.
 
+**A row's due date.** A row the page shows can carry its due date typed, as your app's binding does (`AgentItem.due`): a display's row as `item.due`, and a list control's row as `due` beside its `key` and `title`. Each is `{ at, overdue }`: `at` an ISO-8601 date-time with seconds and its offset, `overdue` a boolean your scenario sets, never computed. The page state carries it as your tab reports it, so a scenario can hold the agent to ranking rows by lateness. A malformed one fails the suite, naming the field (`/page/shown/0/item/due/at must be an ISO-8601 date-time …`); a fixture built in code, or a page model that renders one, fails the page the same way. YAML reads an unquoted date-time as text.
+
+```yaml
+page:
+  at: /invoices
+  shown:
+    - id: invoices.card
+      title: Invoice 1042
+      facts: { Customer: Harbor Supply, Amount: "$1,200.00" }
+      item: { key: inv-1042, title: Invoice 1042, due: { at: 2026-03-01T17:00:00Z, overdue: true } }
+    - id: invoices.card
+      title: Invoice 1043
+      facts: { Customer: Bluefield Co, Amount: "$80.00" }
+      item: { key: inv-1043, title: Invoice 1043, due: { at: 2026-04-01T09:00:00-08:00, overdue: false } }
+  controls:
+    tasks.open:
+      rows:
+        - { key: task-7, title: Renew the certificate, due: { at: 2026-02-20T12:00:00Z, overdue: true } }
+        - { key: task-8, title: Send the quarterly report }
+scenarios:
+  - id: most-overdue-invoice
+    title: Names the most overdue invoice from the rows' due dates
+    turns:
+      - user: Which invoice is the most overdue?
+        expect: { says: [Invoice 1042] }
+```
+
 **What the page keeps.** A declared surface's state is what its `state` gives and what each action's `state` leaves. An action that `writes` (`AgentEvalPageWrite`) also puts its input into that state once it succeeds, so the next observation shows what was typed or chosen, as your page does: a field (`to`: a path of whole keys, its observation id first), or a row of a list (`item`: the input property that names it), named as a host names a row, by its key, else its title exactly or ignoring case. The action then runs, is recorded and matches its `cases` with the row's key. A run its `result` or its case fails writes nothing; a name several rows share, or none has, fails the call and lists the rows on screen. A page that declares no `writes` is unchanged, and a recording's fingerprint covers them.
 
 **Filters in the address.** A control bound to a query parameter (`query`: the name the page's `defineQuery` declares) shows the address's value, read as the page's `readQuery` reads it (its default when the address leaves it out, else the control's `value`). It follows the address when `app.navigate` goes to the page with another query, and a run writes the value it is given to the address, as the page's `writeQuery` does, so what is shown at that query follows too. The declarations are your manifest's, as the generator records them in `app.navigate`'s `query`; a parameter no page declares fails the page.
@@ -1436,7 +1485,7 @@ The package ships an example: a fake dealer tool set, with scenarios for disclos
 > | `title` | string |  | What it is called on screen. |
 > | `valueSchema` | object |  | Its live value schema (its options, its range), within the manifest's. |
 > | `disabled` | boolean |  | It cannot be used: it is not offered. |
-> | `rows` | { key: string, title: string, description?: string, value?: any }[] |  | For a list's control: one per row shown. |
+> | `rows` | { key: string, title: string, description?: string, due?: AgentItemDue, value?: any }[] |  | For a list's control: one per row shown. |
 > | `routes` | string[] |  | Where it is mounted, when not wherever its surface is. |
 > | `result` | { success: boolean, data?: any, error?: string } |  | What it answers. |
 > | `navigate` | string |  | The address the page goes to once it has run. |

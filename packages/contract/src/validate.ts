@@ -45,8 +45,39 @@ export function contractSchemaId(ref: ContractRef): string {
   return pointer ? `${schema.$id}#${pointer}` : schema.$id;
 }
 
-function describe(error: ErrorObject): string {
+/** The value at a JSON Pointer (RFC 6901) into `root`; undefined where there is none. */
+function valueAt(root: unknown, pointer: string): unknown {
+  if (!pointer) return root;
+  let at: unknown = root;
+  for (const raw of pointer.slice(1).split('/')) {
+    const part = raw.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (at === null || typeof at !== 'object') return undefined;
+    at = (at as Record<string, unknown>)[part];
+  }
+  return at;
+}
+
+/**
+ * The contract's pattern for a date-time (`AgentItemDue.at`): RFC 3339, with seconds and an offset, its day held to
+ * its month and leap years. A pattern rather than `format`, so a strict validator without format support compiles
+ * the schemas too. Its refusal says what a date-time is, not the pattern.
+ */
+const DATE_TIME_PATTERN = (
+  CONTRACT_SCHEMAS['agent-binding.json'] as unknown as {
+    $defs: { AgentItemDue: { properties: { at: { pattern: string } } } };
+  }
+).$defs.AgentItemDue.properties.at.pattern;
+
+/** Whether the error refuses a date-time: the contract's pattern for one. */
+const refusesDateTime = (error: ErrorObject): boolean =>
+  error.keyword === 'pattern' && (error.params as { pattern?: string }).pattern === DATE_TIME_PATTERN;
+
+function describe(error: ErrorObject, value: unknown): string {
   const at = error.instancePath || '/';
+  if (refusesDateTime(error)) {
+    const given = valueAt(value, error.instancePath);
+    return `${at} must be an ISO-8601 date-time with seconds and its offset, like "2026-03-01T17:00:00Z", not ${JSON.stringify(given)}`;
+  }
   switch (error.keyword) {
     case 'additionalProperties':
       return `${at} has "${(error.params as { additionalProperty: string }).additionalProperty}", which the contract does not define`;
@@ -81,7 +112,7 @@ export function createContractValidator(): ContractValidator {
     // A `oneOf`'s branches each report why they do not match; the most specific
     // reasons are the deepest ones.
     const errors = validate.errors ?? [];
-    return [...new Set(errors.map(describe))];
+    return [...new Set(errors.map((error) => describe(error, value)))];
   };
   return {
     problems,

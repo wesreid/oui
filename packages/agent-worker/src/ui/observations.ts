@@ -12,7 +12,7 @@
 
 import type { OUIObservationSnapshot } from 'oui-spec/spec';
 import { AGENT_UI_TOOLS } from '@ouispec/agent-core';
-import { indexRow, rowValue, SHOWN_ROWS } from '@ouispec/bindings';
+import { indexRow, rowDue, rowValue, SHOWN_ROWS } from '@ouispec/bindings';
 
 /** The observation id a surface reports its page's problems under. */
 export const PROBLEMS_OBSERVATION_ID = 'problems';
@@ -201,9 +201,15 @@ interface RowShape {
   rest: string;
 }
 
-/** A page list's row (oui-bindings `PageStateRow`): addressed by its key, called by its title, chosen when its value is true. */
+/**
+ * A page list's row (oui-bindings `PageStateRow`): addressed by its key, called by its title, chosen when its
+ * value is true. Its due date stays on its index row, so rows cut to the index can still be ranked by lateness.
+ */
 const PAGE_ROW: RowShape = {
-  index: (row) => ({ key: row.key, title: row.title }),
+  index: (row) => {
+    const due = rowDue(row);
+    return { key: row.key, title: row.title, ...(due ? { due } : {}) };
+  },
   chosen: (row) => row !== null && typeof row === 'object' && (row as { value?: unknown }).value === true,
   rest: 'name a row by its title',
 };
@@ -221,10 +227,21 @@ const isPageRow = (row: unknown) =>
  */
 function declaredShape(declaration: RowListDeclaration, chosenRefs: ReadonlySet<string>): RowShape {
   return {
-    index: (row) => indexRow(declaration, row),
+    index: (row) => withItemDue(indexRow(declaration, row), row),
     chosen: (row) => row !== null && typeof row === 'object' && chosenRefs.has(String(rowValue(row, declaration.ref))),
     rest: 'read them with this surface’s query tool, or one with its inspect tool',
   };
+}
+
+/**
+ * An index row with its row's due date (`AgentItem.due`, a display's row of `shown`) kept on its item, as the
+ * whole row has it: what is cut to the index can still be ranked by lateness. Any other row is as indexed.
+ */
+function withItemDue(indexed: Record<string, unknown>, row: Record<string, unknown>): Record<string, unknown> {
+  const due = rowDue({ item: row.item });
+  const into = indexed.item;
+  if (!due || into === null || typeof into !== 'object') return indexed;
+  return { ...indexed, item: { ...(into as Record<string, unknown>), due } };
 }
 
 /** A row the person has chosen (a selected card, the variant in use): kept however short its list gets. */

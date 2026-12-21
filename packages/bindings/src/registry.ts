@@ -83,7 +83,7 @@ export interface ShownFacts {
   title: string;
   /** Each fact's value as text, by its label. */
   facts: Readonly<Record<string, string>>;
-  /** Which row of a list it describes, when it is one of many. */
+  /** Which row of a list it describes, when it is one of many, with its due date when it has one. */
   item?: AgentItem;
 }
 
@@ -174,7 +174,10 @@ export function createBindingRegistry(): BindingRegistry {
             ('item' in patch && !sameItem(patch.item, entry.item)) ||
             ('valueSchema' in patch &&
               JSON.stringify(patch.valueSchema) !== JSON.stringify(entry.valueSchema));
-          const valueChanged = 'value' in patch && !Object.is(patch.value, entry.value);
+          // A row's due date is what the page shows of it, not what can be done: a change is a value's.
+          const valueChanged =
+            ('value' in patch && !Object.is(patch.value, entry.value)) ||
+            ('item' in patch && !sameDue(patch.item, entry.item));
           Object.assign(entry, patch);
           if (structural) notify('structure');
           else if (valueChanged) notify('values');
@@ -269,4 +272,9 @@ export function createBindingRegistry(): BindingRegistry {
  */
 function sameItem(a: AgentItem | undefined, b: AgentItem | undefined): boolean {
   return a?.key === b?.key && a?.title === b?.title && a?.description === b?.description;
+}
+
+/** Whether a row's due date stays as it was: its time and whether it is overdue. */
+function sameDue(a: AgentItem | undefined, b: AgentItem | undefined): boolean {
+  return a?.due?.at === b?.due?.at && a?.due?.overdue === b?.due?.overdue;
 }

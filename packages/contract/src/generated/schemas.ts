@@ -602,11 +602,35 @@ export const CONTRACT_SCHEMAS = {
           "description": {
             "description": "What this row is, when the rows' meanings are only known at run time (a model's parameters, from its manifest). Shown with the row in the page state.",
             "type": "string"
+          },
+          "due": {
+            "description": "When the row is, or was, due (an invoice's due date, a task's deadline), as the app's own data says: typed, so an agent ranks rows by lateness without reading on-screen text. Shown with the row in the page state, and kept on its index row when a long list is shortened.",
+            "$ref": "#/$defs/AgentItemDue"
           }
         },
         "required": [
           "key",
           "title"
+        ],
+        "additionalProperties": false
+      },
+      "AgentItemDue": {
+        "description": "A row's due date, typed. Both fields come from the app's own data: OUI never computes `overdue` from `at` or the clock.",
+        "type": "object",
+        "properties": {
+          "at": {
+            "description": "When the row is, or was, due: an ISO-8601 date-time with seconds and its offset (RFC 3339), like `2026-03-01T17:00:00Z` or `2026-03-01T09:00:00.000-08:00`.",
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])|\\d{4}-(0[469]|11)-(0[1-9]|[12]\\d|30)|\\d{4}-02-(0[1-9]|1\\d|2[0-8])|(\\d{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29)T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d+)?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$"
+          },
+          "overdue": {
+            "description": "True once `at` has passed, as the app's own data decides it (an invoice paid on time is not overdue after its date).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "overdue"
         ],
         "additionalProperties": false
       },
@@ -5801,7 +5825,7 @@ export const CONTRACT_SCHEMAS = {
             }
           },
           "item": {
-            "description": "The row of a list it describes, when it is one of many (a card each): how the page state's `x-rows` addresses and indexes it.",
+            "description": "The row of a list it describes, when it is one of many (a card each): how the page state's `x-rows` addresses and indexes it. Its `due` gives the row a typed due date.",
             "$ref": "agent-binding.json#/$defs/AgentItem"
           },
           "routes": {
@@ -6268,6 +6292,10 @@ export const CONTRACT_SCHEMAS = {
                 "description": {
                   "type": "string"
                 },
+                "due": {
+                  "description": "When the row is, or was, due, as the row's `item` carries it.",
+                  "$ref": "agent-binding.json#/$defs/AgentItemDue"
+                },
                 "value": {}
               },
               "required": [
@@ -6594,6 +6622,7 @@ export const CONTRACT_TYPES = {
   JobSettlement: 'action-effect.json#/$defs/JobSettlement',
   AgentBinding: 'agent-binding.json',
   AgentItem: 'agent-binding.json#/$defs/AgentItem',
+  AgentItemDue: 'agent-binding.json#/$defs/AgentItemDue',
   NonAgentBinding: 'agent-binding.json#/$defs/NonAgentBinding',
   AgentProp: 'agent-binding.json#/$defs/AgentProp',
   PageQuery: 'page-query.json',

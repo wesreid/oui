@@ -1,5 +1,12 @@
 # @ouispec/agent-events
 
+## 0.66.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/contract@0.32.0
+
 ## 0.64.1
 
 ### Patch Changes

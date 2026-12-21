@@ -364,7 +364,7 @@
           "type": "object",
           "additionalProperties": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "boolean" }] }
         },
-        "item": { "description": "The row of a list it describes, when it is one of many (a card each): how the page state's `x-rows` addresses and indexes it.", "$ref": "agent-binding.json#/$defs/AgentItem" },
+        "item": { "description": "The row of a list it describes, when it is one of many (a card each): how the page state's `x-rows` addresses and indexes it. Its `due` gives the row a typed due date.", "$ref": "agent-binding.json#/$defs/AgentItem" },
         "routes": { "$ref": "#/$defs/AgentEvalShownRoutes" },
         "query": { "$ref": "#/$defs/AgentEvalShownQuery" }
       },
@@ -614,6 +614,7 @@
               "key": { "type": "string", "minLength": 1 },
               "title": { "type": "string", "minLength": 1 },
               "description": { "type": "string" },
+              "due": { "description": "When the row is, or was, due, as the row's `item` carries it.", "$ref": "agent-binding.json#/$defs/AgentItemDue" },
               "value": {}
             },
             "required": ["key", "title"],

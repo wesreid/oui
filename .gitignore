@@ -8,3 +8,6 @@ site/
 *.tsbuildinfo
 # Copies of the cli fixture app its tests make, removed after the tests
 packages/cli/__tests__/fixtures/.agent-description-*/
+# Written from package.json by each build, typecheck and test (packages/agent-react/scripts/write-version.mjs):
+# what the published package says its version is. Never committed, so it is never stale and never leaves a checkout dirty.
+packages/agent-react/src/version.ts
