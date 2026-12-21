@@ -24,7 +24,7 @@ import { describeModel } from '../model.js';
 import { readTurnVision, visionFacts } from '../prompt/vision.js';
 import { captureFacts, readTurnCapture } from '../prompt/capture.js';
 import { handoffFacts, readTurnHandoff } from '../prompt/handoff.js';
-import type { AgentTurnInput, AgentTurnResult, TurnMessage } from '../types.js';
+import type { AgentTurnInput, AgentTurnResult, AgentWorkerConfig, TurnMessage } from '../types.js';
 import type { AgentRuntimeConfig, AgentTurnPayload } from './types.js';
 import { assertAgentRuntimeConfig } from './config.js';
 import type { SpeculativeTurn } from './speculative.js';
@@ -432,11 +432,35 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
         /** Whether the host's store failed (threw), as opposed to finding the turn given up on. */
         let storeFailed = false;
         type Stored = { newMessages: TurnMessage[]; usage: AgentTurnResult['usage']; stopped?: TurnStoppedMarker; pageAtStart?: string };
+        // The turn's messages as it runs, after each round (`checkpointMessages`): written one at a time,
+        // off the turn's path. A speculative turn's checkpoints wait in its gate with its store; cancelled, they are dropped.
+        const checkpointHook = config.checkpointMessages;
+        const checkpoints = checkpointHook
+          ? createCheckpoints<Pick<Stored, 'newMessages' | 'pageAtStart'> & { rounds: number }>(async (turn) => {
+              const write = async () => {
+                try {
+                  await checkpointHook({
+                    turnId,
+                    conversationId,
+                    messages: turn.newMessages,
+                    rounds: turn.rounds,
+                    ...(turn.pageAtStart ? { pageAtStart: turn.pageAtStart } : {}),
+                    db,
+                  });
+                } catch (err) {
+                  logger.warn('[agent-sdk] checkpointMessages failed; the turn goes on', { turnId, rounds: turn.rounds, error: messageOf(err) });
+                }
+              };
+              await (gate ? gate.defer(write) : write());
+            })
+          : null;
         // A speculative turn is stored once it is taken, in its place among its room events: before its
-        // `turn_complete`, as any turn is. Cancelled, it is never stored.
+        // `turn_complete`, as any turn is. Cancelled, it is never stored. No checkpoint starts once it is
+        // asked for, and one still being written lands first: the turn's own store is the last word.
         const persist = (turn: Stored): Promise<void> => {
           persisted = true;
-          return gate ? gate.defer(() => store(turn)) : store(turn);
+          const checkpointed = checkpoints?.close() ?? Promise.resolve();
+          return gate ? gate.defer(() => checkpointed.then(() => store(turn))) : checkpointed.then(() => store(turn));
         };
         const store = async (turn: Stored) => {
           try {
@@ -465,6 +489,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
             tools,
             emit,
             beforeTurnComplete: persist,
+            ...(checkpoints ? { afterRound: (turn: Parameters<NonNullable<AgentWorkerConfig['afterRound']>>[0]) => checkpoints.offer(turn) } : {}),
             apiSurface: config.apiSurfaceFactory ? config.apiSurfaceFactory({ userId, accountId, userToken }) : config.apiSurface,
             systemPrompt,
             ...(config.pageContext ? { pageContext: config.pageContext } : {}),
@@ -554,6 +579,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
           // A turn that ended without announcing itself complete still has its messages stored.
           if (!persisted) {
             persisted = true;
+            await checkpoints?.close();
             await store(result);
           }
           // Expired approvals this turn claimed are in the conversation now: the claims no longer
@@ -723,6 +749,40 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * A turn's checkpoints (`checkpointMessages`), written one at a time in the
+ * order offered. One offered while another is being written waits, and a
+ * newer one takes its place: each holds the whole turn so far. `close` starts
+ * none after it, and resolves once the one being written has settled.
+ */
+function createCheckpoints<T>(write: (checkpoint: T) => Promise<void>): { offer(checkpoint: T): void; close(): Promise<void> } {
+  let waiting: { checkpoint: T } | null = null;
+  let writing: Promise<void> | null = null;
+  let closed = false;
+  const run = async () => {
+    // Begun after `offer` has returned, so `writing` is set before it can end.
+    await Promise.resolve();
+    while (waiting && !closed) {
+      const { checkpoint } = waiting;
+      waiting = null;
+      await write(checkpoint).catch(() => undefined);
+    }
+    writing = null;
+  };
+  return {
+    offer(checkpoint) {
+      if (closed) return;
+      waiting = { checkpoint };
+      writing ??= run();
+    },
+    close() {
+      closed = true;
+      waiting = null;
+      return writing ?? Promise.resolve();
+    },
+  };
 }
 
 /** Sorts a failure into what the client is told, and whether trying again could help. */

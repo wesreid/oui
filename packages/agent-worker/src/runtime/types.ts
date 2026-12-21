@@ -520,6 +520,44 @@ export interface AgentRuntimeConfig<TDb = IntegratorDb> {
   }) => Promise<void | { stored: false }>;
 
   /**
+   * Optional: keeps a running turn's messages after each of its rounds, so a
+   * process that dies partway through a turn does not lose the rounds it had
+   * finished. Default: none; the turn's messages are stored only at its end.
+   *
+   * Called after each round that called tools and did not end the turn, once
+   * those calls have their results, with every message the turn has produced
+   * so far (not only the round's), in the form `persistMessages` is given them:
+   * each call followed by its result. Replace what an earlier checkpoint of the
+   * same turn stored (key it by `turnId`).
+   *
+   * - The turn does not wait for it: the model goes on to its next round at
+   *   once. Checkpoints are written one at a time, in order; one that comes
+   *   while another is being written waits, and a newer one takes its place
+   *   (each holds the whole turn so far).
+   * - What it throws or rejects with is logged, and the turn goes on.
+   * - `persistMessages` is still called once, at the turn's end, with the whole
+   *   turn, and is what the turn is: replace the checkpointed messages with
+   *   it. It waits for a checkpoint still being written, and none starts after
+   *   it, so a checkpoint never lands after the turn's own store.
+   * - A speculative turn's checkpoints wait with its stored messages until it
+   *   is taken; a cancelled one's are never written.
+   * - A turn that fails keeps what its last checkpoint stored, and
+   *   `recordTurnFailure` says it failed.
+   * - `runner.reply` answers in one round, and calls it never.
+   */
+  checkpointMessages?: (input: {
+    turnId: string;
+    conversationId: string;
+    /** The turn's new messages so far, as `persistMessages` would be given them had the turn ended here. */
+    messages: TurnMessage[];
+    /** How many of the turn's rounds have ended. */
+    rounds: number;
+    /** The digest of the page the person's message was sent from, as `persistMessages` is given it. */
+    pageAtStart?: string;
+    db: TDb;
+  }) => Promise<void> | void;
+
+  /**
    * Optional: record turn start in your database. Receives the db handle.
    * Default: no-op (the SDK still emits `agent:turn_started` to realtime).
    *

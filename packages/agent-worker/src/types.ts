@@ -224,6 +224,20 @@ export interface AgentWorkerConfig {
    */
   beforeTurnComplete?: (turn: Pick<AgentTurnResult, 'rounds' | 'usage' | 'newMessages' | 'stopped' | 'pageAtStart'>) => Promise<void>;
   /**
+   * Called after each round that is not the turn's last, once its tool calls
+   * have their results, with the turn's messages so far: what
+   * `beforeTurnComplete` would be given if the turn ended there (`newMessages`,
+   * in the same form), and how many rounds have ended (`rounds`). A host keeps
+   * them as the turn runs, so a process that dies mid-turn does not lose the
+   * rounds it finished (the runtime's `checkpointMessages`).
+   *
+   * Not awaited: the turn goes on at once. What it throws is logged, and the
+   * turn goes on. Not called for a round that ends the turn, a round the model
+   * declined, or one cut off having said and called nothing:
+   * `beforeTurnComplete` follows with the whole turn, and is what the turn is.
+   */
+  afterRound?: (turn: Pick<AgentTurnResult, 'rounds' | 'newMessages' | 'pageAtStart'>) => void;
+  /**
    * Where the turn hears that it was asked to stop: the
    * person's Stop, or a newer message superseding it. Without one, or without
    * `stopWatch` on the turn's input, a turn cannot be stopped.

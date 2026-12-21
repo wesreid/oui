@@ -58,6 +58,10 @@ export function assertAgentRuntimeConfig<TDb>(config: Partial<AgentRuntimeConfig
   if (config.prefetchToolCalls !== undefined && typeof config.prefetchToolCalls !== 'function') {
     throw new Error('[agent-sdk] prefetchToolCalls must be a function of the turn');
   }
+  // So would a checkpoint hook that is not one: every turn would be stored only at its end.
+  if (config.checkpointMessages !== undefined && typeof config.checkpointMessages !== 'function') {
+    throw new Error('[agent-sdk] checkpointMessages must be a function of the turn’s messages so far');
+  }
   // And a trailer tool that cannot be one (tools/trailer.ts); a resolver's are checked when it gives a turn its tools.
   if (Array.isArray(config.tools)) assertTrailerTools(config.tools, config.model);
 }

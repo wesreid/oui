@@ -13,7 +13,7 @@ A missing value fails when the adapter is created, and the error names it. Nothi
 | Realtime server | `realtime: { url, apiKey }` | The `agent-sdk-realtime` server and its internal key. Turn events go to `POST {url}/api/emit`, and UI action answers are collected from `GET {url}/internal/oui/action-results/:id`. The key is a string, or a getter that reads it from your secret store (see "The realtime key from a secret store"). |
 | Persona | `persona` or `systemPrompt`, exactly one | The assistant's identity comes only from here. The shipped rules name no product. |
 | Tools | `tools` | A list, or a per-turn resolver. Pass `[]` when the only tools are the tab's UI actions. |
-| Persistence | `getDb`, `getHistory`, `persistMessages` | `getDb`'s handle is passed to every callback. `recordTurnStart`, `recordTurnComplete` and `recordTurnFailure` are optional. See "Stopping a turn" for what each is told of a stopped or superseding turn. `persistMessages` is given the digest of the page the turn's message was sent from (`pageAtStart`): store it on that message and hand it back with it ("What history keeps of the pages"). |
+| Persistence | `getDb`, `getHistory`, `persistMessages` | `getDb`'s handle is passed to every callback. `recordTurnStart`, `recordTurnComplete` and `recordTurnFailure` are optional, and so is `checkpointMessages`, which keeps a running turn's messages after each round ("Keeping a turn as it runs"). See "Stopping a turn" for what each is told of a stopped or superseding turn. `persistMessages` is given the digest of the page the turn's message was sent from (`pageAtStart`): store it on that message and hand it back with it ("What history keeps of the pages"). |
 
 Optional tuning, with its defaults:
 - `maxRounds`: 12
@@ -241,6 +241,25 @@ The model writes a reply in rounds: text, tool calls, more text. Each `agent:tok
 A consumer that shows or speaks only what the turn ends with, never what the model wrote before a tool call, holds each round's text until its `round_end` and keeps it when `final`. The live-call handler does this with `speak: 'final-round'` ("Live calls"). Text before a tool call is otherwise shown and spoken as it streams, and the shipped prompt tells the model so: at most one brief line for the person before a tool call, or nothing, and never its reasoning.
 
 Update the realtime server with the worker: a server on an older `@ouispec/agent-events` refuses `agent:round_end` as undeclared, and the worker logs each refused emit.
+
+### Keeping a turn as it runs
+
+`persistMessages` is called once, at the turn's end. A process that dies partway through a long turn (a deploy, a crash, a container that runs out of memory) loses every round the turn had finished. **`checkpointMessages(input)`**, on the runtime config, keeps them as the turn runs:
+
+```ts
+checkpointMessages: ({ turnId, conversationId, messages, rounds, db }) =>
+  db.turnDraft.upsert({ where: { turnId }, create: { turnId, conversationId, messages, rounds }, update: { messages, rounds } }),
+```
+
+It is called after each round that called tools and did not end the turn, once those calls have their results, with every message the turn has produced so far, in the form `persistMessages` is given them: each call followed by its result, so what you keep is a conversation the next turn can read. It also carries `pageAtStart`, as `persistMessages` does. Replace what the turn's last checkpoint stored; don't append to it.
+
+- **It never holds the turn up.** The model goes on to its next round at once. Checkpoints are written one at a time, in order; one that comes while another is being written waits, and a newer one takes its place, since each holds the whole turn so far.
+- **It never fails the turn.** What it throws or rejects with is logged (`checkpointMessages failed; the turn goes on`), and the turn goes on.
+- **`persistMessages` is still the turn.** It is called once, at the end, exactly as without the hook, and it waits for a checkpoint still being written; none starts after it. Replace the checkpointed messages with what it is given. A stopped turn's store works the same way (it is time-boxed with the wait included).
+- **A speculative turn's checkpoints wait with its store** until the turn is taken, and are dropped with it when it is cancelled ("Speculative turns").
+- Not called for a round that ends the turn (`persistMessages` follows at once), a round the model declined, or a round cut off having said and called nothing. `runner.reply` answers in one round and never calls it.
+
+A turn that fails keeps what its last checkpoint stored, and `recordTurnFailure` says it failed. The orchestrator's own seam is `afterRound` (`AgentWorkerConfig`), beside `beforeTurnComplete`; it is not awaited.
 
 ### Tools whose answer the model does not need
 
