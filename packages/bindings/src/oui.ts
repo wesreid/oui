@@ -35,7 +35,8 @@ import {
 } from './manifest.js';
 import { createKnowledgeLookup } from './lookup.js';
 import { buildGates, scopeKey, scopeManifest, type GateFilter } from './scope.js';
-import { factsByDisplay, type BindingRegistry, type ControlRegistration, type RoomRegistration } from './registry.js';
+import { factsByDisplay, type BindingRegistry, type ControlRegistration, type RoomRegistration, type ShownFacts } from './registry.js';
+import { itemDue, itemDueProblem, type AgentItemDue } from './binding.js';
 import type { JobOutcome } from '@ouispec/contract';
 import { addressesRows, observationLookup, resolveInputRefs } from './readers.js';
 import { navigationQueries, navigationTarget, sameAddress } from './query.js';
@@ -46,7 +47,12 @@ import { PROBLEMS_OBSERVATION_ID, type RoomResult } from './room.js';
 export type BindingDefect =
   | { kind: 'unknown-binding'; id: string }
   | { kind: 'widened-schema'; id: string }
-  | { kind: 'unknown-room'; room: string };
+  | { kind: 'unknown-room'; room: string }
+  /**
+   * A row's `due` (`AgentItem.due`) the contract does not take: a date-time that is not ISO-8601 with its
+   * offset, or an `overdue` that is not a boolean. The page state reports the row without it.
+   */
+  | { kind: 'invalid-item-due'; id: string; key: string; problem: string };
 
 export interface ConnectBindingsOptions {
   registry: BindingRegistry;
@@ -387,6 +393,20 @@ export function connectBindings({
     pushObservations();
   };
 
+  /** Reports a row's due the contract does not take; the page state then reports the row without it. */
+  const reportDue = (id: string, item: ControlRegistration['item']): boolean => {
+    if (item?.due === undefined) return false;
+    const problem = itemDueProblem(item.due, `${id}: the row "${item.key}"'s item.due`);
+    if (problem) report({ kind: 'invalid-item-due', id, key: item.key, problem });
+    return problem !== null;
+  };
+  /** A display's facts as the page state reports them: a row's due only when the contract takes it. */
+  const withTrustedDue = (shown: ShownFacts): ShownFacts => {
+    if (!shown.item || !reportDue(shown.id, shown.item)) return shown;
+    const { due: _due, ...item } = shown.item;
+    return { ...shown, item };
+  };
+
   const pushObservations = () => {
     const controls = registry.controls();
     const problems = Object.values(registry.problems()).flat();
@@ -413,8 +433,9 @@ export function connectBindings({
         continue;
       }
       const mine = controls.filter(c => byBinding.get(c.id)?.surface.id === surface.id);
+      for (const c of mine) reportDue(c.id, c.item);
       // What the page shows but is not a control: reported with the page, where the person reads it.
-      const facts = surface.kind === 'page' ? factsByDisplay(registry.facts()) : [];
+      const facts = surface.kind === 'page' ? factsByDisplay(registry.facts()).map(withTrustedDue) : [];
       handle.pushObservation(PAGE_STATE_OBSERVATION_ID, {
         ...pageState(mine, runs.busy),
         ...(facts.length ? { shown: facts } : {}),
@@ -454,6 +475,8 @@ export interface PageStateRow {
   title: string;
   /** What the row is, when the page says (rows known only at run time). */
   description?: string;
+  /** When the row is, or was, due, as the app's data says (`AgentItem.due`); absent when it has none. */
+  due?: AgentItemDue;
   /**
    * The row's own value schema (its range, step or options), when the list's
    * rows do not all take the same one. A list's rows that do are described once,
@@ -562,10 +585,12 @@ export function pageState(
         const line = undeclaredChoices(c, declared(c.id));
         if (line) choices[c.id] = line;
       }
+      const due = itemDue(c.item);
       (lists[c.id] ??= []).push({
         key: c.item.key,
         title: c.item.title,
         ...(c.item.description ? { description: c.item.description } : {}),
+        ...(due ? { due } : {}),
         ...(ownSchema ? { schema: summarisedSchema(c.valueSchema!, c.value) } : {}),
         ...(c.value !== undefined ? { value: c.value } : {}),
       });

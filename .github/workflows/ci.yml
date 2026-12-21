@@ -44,7 +44,8 @@ jobs:
 
       # Every published package's tarball: name, MIT, LICENSE and README,
       # repository and directory (what provenance is checked against), public
-      # access with provenance, every entry point present, still 0.x.
+      # access with provenance, every entry point present, still 0.x, and the
+      # version a package reports in code (dist/version.js) is the one it publishes.
       - name: Package contents
         run: pnpm packs:check
 

@@ -1,5 +1,20 @@
 # @ouispec/contract
 
+## 0.32.0
+
+### Minor Changes
+
+- A row can carry a typed due date: `AgentItem.due?: { at: string; overdue: boolean }`. `at` is when the row is, or was, due, as an ISO-8601 date-time with seconds and its offset (`2026-03-01T17:00:00Z`); `overdue` is true once that time has passed, as the app's own data decides it. OUI never computes either. An agent can then rank rows by lateness from typed data instead of parsing on-screen facts.
+
+  - **Contract.** `AgentItemDue` in `agent-binding.json`, on `AgentItem` (a binding's `item`, the eval fixture's `shown[].item`) and on an eval list control's `rows[].due` in `agent-evals.json`. `at` is held by a pattern (RFC 3339, its day held to its month and leap years), not `format`, so a strict validator without format support still compiles every schema. `@ouispec/contract/validate` refuses a malformed one naming the field and the value: `/item/due/at must be an ISO-8601 date-time with seconds and its offset, like "2026-03-01T17:00:00Z", not "next Tuesday"`.
+  - **Bindings.** The page state carries `due` with a list's row (`PageStateRow.due`) and a display's row (`shown[].item.due`), set through the `agent` prop's `item`, `slotBinding` and `useAgentFacts`. A change of a row's due is a change of what the page shows (`values`). A due the contract does not take is never reported: the row is reported without it, and `connectBindings` reports an `invalid-item-due` defect naming the row. `isItemDateTime`, `itemDueProblem`, `itemDue`, `rowDue` and `itemDueText` check and write one.
+  - **Worker.** The page state reaches the model as JSON, `due` included. Over budget, a row cut to its index row keeps its `due`. The default page digest writes it after the row's title in brackets: `Invoice 1042 [overdue since 2026-03-01]`, `Invoice 1043 [due 2026-04-01]`. Nothing else changes.
+  - **Evals.** A fixture's `shown[].item.due` and a list control's `rows[].due` are registered as the product's tab registers them. A malformed one fails the suite (by the schema), a fixture built in code, or a page model's render, naming where it is.
+
+  A row without `due` is reported exactly as before.
+
+  `@ouispec/agent-react`'s `src/version.ts` is no longer tracked: it is written from `package.json` by every build, typecheck and test, so it is never stale and never leaves a checkout dirty. `pnpm packs:check` fails a package whose built `dist/version.js` says another version than the one it publishes.
+
 ## 0.31.0
 
 ### Minor Changes

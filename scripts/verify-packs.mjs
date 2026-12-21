@@ -12,9 +12,13 @@
  *   the tarball;
  * - it is still 0.x: every package stays pre-1.0 until the first outside
  *   product is live (VERSIONING.md). The pull request that releases 1.0
- *   removes this rule.
+ *   removes this rule;
+ * - a version it says of itself in code (`dist/version.js`, written by its
+ *   build from package.json and never committed) is the version it publishes.
  */
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { REPOSITORY_URL, publishedPackages } from './workspace.mjs';
 
 const problems = [];
@@ -58,6 +62,13 @@ for (const { dir, path, pkg } of publishedPackages()) {
     } else if (!files.has(target)) {
       fail(`names ${target}, which is not in the tarball (built?)`);
     }
+  }
+
+  // The version a package reports at run time (agent-react's `SDK_VERSION`, a session export's `sdkVersion`).
+  if (files.has('dist/version.js')) {
+    const built = join(path, 'dist', 'version.js');
+    const said = existsSync(built) ? /SDK_VERSION\s*=\s*"([^"]+)"/.exec(readFileSync(built, 'utf8'))?.[1] : undefined;
+    if (said !== pkg.version) fail(`dist/version.js says ${said ?? 'no version'}, not ${pkg.version}: build it again (scripts/write-version.mjs)`);
   }
   console.log(`${name}@${pkg.version}: ${files.size} files`);
 }

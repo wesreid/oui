@@ -57,6 +57,7 @@ import {
   createKnowledgeLookup,
   resolveKnowledge,
   rowValue,
+  itemDueProblem,
   SHOWN_ROWS,
   toolName,
   writeQuery,
@@ -71,6 +72,7 @@ import {
   type ProblemHandle,
   type RoomProblem,
   type RoomResult,
+  type AgentItem,
   type ShownFacts,
 } from '@ouispec/bindings';
 import {
@@ -266,6 +268,38 @@ function shownFacts(entry: AgentEvalShown, title: string): ShownFacts {
     if (text !== '') facts[label] = text;
   }
   return { id: entry.id, title, facts, ...(entry.item ? { item: { ...entry.item } } : {}) };
+}
+
+/** A list control's row as the product's control registers it: its `item`, its due date included. */
+function rowItem(row: NonNullable<AgentEvalPageControl['rows']>[number]): AgentItem {
+  return {
+    key: row.key,
+    title: row.title,
+    ...(row.description ? { description: row.description } : {}),
+    ...(row.due ? { due: { at: row.due.at, overdue: row.due.overdue } } : {}),
+  };
+}
+
+/**
+ * Every row due date (`item.due` of a display, `due` of a list control's row) the contract does not take, each
+ * named where it is (`shown[2].item.due.at`). A suite read from a file is held to the schema first; a fixture
+ * built in code, and what a page model renders, are held here.
+ */
+function dueProblems(shown: readonly Pick<AgentEvalShown, 'item'>[] | undefined, controls: Readonly<Record<string, Pick<AgentEvalPageControl, 'rows'>>> | undefined, at: string): string[] {
+  const problems: string[] = [];
+  (shown ?? []).forEach((entry, i) => {
+    if (entry.item?.due === undefined) return;
+    const problem = itemDueProblem(entry.item.due, `${at}shown[${i}].item.due`);
+    if (problem) problems.push(problem);
+  });
+  for (const [id, control] of Object.entries(controls ?? {})) {
+    (control.rows ?? []).forEach((row, i) => {
+      if (row.due === undefined) return;
+      const problem = itemDueProblem(row.due, `${at}controls["${id}"].rows[${i}].due`);
+      if (problem) problems.push(problem);
+    });
+  }
+  return problems;
 }
 
 type Outcome = Pick<AgentEvalPageAction, 'result' | 'state' | 'changes' | 'navigate' | 'job'>;
@@ -595,6 +629,8 @@ export function createFixturePage(fixture: AgentEvalPage, source: EvalPageSource
       problems.push(`the page model "${name}" cannot be made from its data: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  problems.push(...dueProblems(fixture.shown, fixture.controls, ''));
+  (fixture.surfaces ?? []).forEach((surface, i) => problems.push(...dueProblems(surface.shown, undefined, `surfaces[${i}] (${surface.id}).`)));
   if (fixture.shown && !manifest) problems.push('`shown` is what the product’s pages show, and the configuration gives no manifest (`page.manifest`): a declared surface shows its own (`surfaces[].shown`)');
   const controlActions = new Map<string, { surface: ManifestSurface; action: ManifestAction }>();
   for (const surface of manifest?.surfaces ?? []) {
@@ -778,7 +814,7 @@ export function createFixturePage(fixture: AgentEvalPage, source: EvalPageSource
         valueSchema: (spec.valueSchema as JsonSchema | undefined) ?? declaredValue,
         ...(value !== undefined ? { value } : {}),
         ...(spec.disabled ? { disabled: true } : {}),
-        ...(row ? { item: { key: row.key, title: row.title, ...(row.description ? { description: row.description } : {}) } } : {}),
+        ...(row ? { item: rowItem(row) } : {}),
         run: (input) => {
           const given = (input ?? {}) as Record<string, unknown>;
           // A list's control runs for one row: its call names the row as `item`, which its cases match.
@@ -910,6 +946,7 @@ export function createFixturePage(fixture: AgentEvalPage, source: EvalPageSource
         else if (owner.has(id)) wrong.push(`the control "${id}" is shown by the page models "${owner.get(id)}" and "${name}"`);
         owner.set(id, name);
       }
+      wrong.push(...dueProblems(view.shown, view.controls, `the page model "${name}"’s `));
       return { name, model, view };
     });
     if (wrong.length > 0) throw new EvalPageError(wrong);
@@ -966,7 +1003,7 @@ export function createFixturePage(fixture: AgentEvalPage, source: EvalPageSource
         valueSchema: (spec.valueSchema as JsonSchema | undefined) ?? declaredValue,
         value,
         disabled: !!spec.disabled,
-        ...(row ? { item: { key: row.key, title: row.title, ...(row.description ? { description: row.description } : {}) } } : {}),
+        ...(row ? { item: rowItem(row) } : {}),
       };
       const shown = JSON.stringify(live);
       const had = modelHandles.get(key);

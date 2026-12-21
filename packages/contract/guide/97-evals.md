@@ -44,6 +44,33 @@ scenarios:
 
 **What the page shows.** A page's numbers and a list's cards are not controls: your displays report them with `useAgentFacts`, and the page state carries them under `shown`. The fixture declares them in the same shape (`shown`: each display's `id`, `title`, `facts` by label and, for a card of a list, its row as `item`), and they are registered with the binding registry as your displays register them, so the page state reports them exactly as your tab does: by display, a long list kept as an index of its rows (`x-rows`), the rest read with `ui_read` at the display's own offset. A display is named by its binding id, which your manifest records on the page that shows it (`displays`, from 0.10): an id it does not record fails the page, a title left out is the manifest's, and an entry with no `routes` is shown where its page is. As in your tab, the page reports them while its surface is mounted: while one of its controls is (`controls`, or `allControls`), or, with none, while a display it records is shown. The problems your page areas show (`useAgentProblems`) are declared the same way (`problems`: each area's `source` and its `problems`), and reported with the page, or with the navigation surface when no page is open to report them. Either is shown only on its `routes` and while the address holds its `query` (read with the page's declared query, its defaults included), so the declined tab's cards are on the page only at `?view=declined`. A surface declared in the suite takes `shown` and `problems` too, as its `state` and `problems` observations.
 
+**A row's due date.** A row the page shows can carry its due date typed, as your app's binding does (`AgentItem.due`): a display's row as `item.due`, and a list control's row as `due` beside its `key` and `title`. Each is `{ at, overdue }`: `at` an ISO-8601 date-time with seconds and its offset, `overdue` a boolean your scenario sets, never computed. The page state carries it as your tab reports it, so a scenario can hold the agent to ranking rows by lateness. A malformed one fails the suite, naming the field (`/page/shown/0/item/due/at must be an ISO-8601 date-time …`); a fixture built in code, or a page model that renders one, fails the page the same way. YAML reads an unquoted date-time as text.
+
+```yaml
+page:
+  at: /invoices
+  shown:
+    - id: invoices.card
+      title: Invoice 1042
+      facts: { Customer: Harbor Supply, Amount: "$1,200.00" }
+      item: { key: inv-1042, title: Invoice 1042, due: { at: 2026-03-01T17:00:00Z, overdue: true } }
+    - id: invoices.card
+      title: Invoice 1043
+      facts: { Customer: Bluefield Co, Amount: "$80.00" }
+      item: { key: inv-1043, title: Invoice 1043, due: { at: 2026-04-01T09:00:00-08:00, overdue: false } }
+  controls:
+    tasks.open:
+      rows:
+        - { key: task-7, title: Renew the certificate, due: { at: 2026-02-20T12:00:00Z, overdue: true } }
+        - { key: task-8, title: Send the quarterly report }
+scenarios:
+  - id: most-overdue-invoice
+    title: Names the most overdue invoice from the rows' due dates
+    turns:
+      - user: Which invoice is the most overdue?
+        expect: { says: [Invoice 1042] }
+```
+
 **What the page keeps.** A declared surface's state is what its `state` gives and what each action's `state` leaves. An action that `writes` (`AgentEvalPageWrite`) also puts its input into that state once it succeeds, so the next observation shows what was typed or chosen, as your page does: a field (`to`: a path of whole keys, its observation id first), or a row of a list (`item`: the input property that names it), named as a host names a row, by its key, else its title exactly or ignoring case. The action then runs, is recorded and matches its `cases` with the row's key. A run its `result` or its case fails writes nothing; a name several rows share, or none has, fails the call and lists the rows on screen. A page that declares no `writes` is unchanged, and a recording's fingerprint covers them.
 
 **Filters in the address.** A control bound to a query parameter (`query`: the name the page's `defineQuery` declares) shows the address's value, read as the page's `readQuery` reads it (its default when the address leaves it out, else the control's `value`). It follows the address when `app.navigate` goes to the page with another query, and a run writes the value it is given to the address, as the page's `writeQuery` does, so what is shown at that query follows too. The declarations are your manifest's, as the generator records them in `app.navigate`'s `query`; a parameter no page declares fails the page.

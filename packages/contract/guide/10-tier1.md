@@ -72,9 +72,25 @@ A page then declares what each use means, with values the generator can read wit
 
 **Binding values are build-time constants.** The generator reads them from source: a literal, a `const` it can follow, a property of a constant object, a template literal or `+` over those, or a single-literal type read through the type checker. A value built by a call (`t('save')`) fails the build, naming the binding. A field's `hint` and `placeholder` join its tool description the same way.
 
-**Rows.** A control rendered once per row of a list carries `item: { key, title, description? }`. `description` says what the row is when only the running app knows (a model's parameters). The action then takes the row as `item`.
+**Rows.** A control rendered once per row of a list carries `item: { key, title, description?, due? }`. `description` says what the row is when only the running app knows (a model's parameters). The action then takes the row as `item`.
+
+**A row's due date.** A row that is due at a time (an invoice, a task, a ticket) carries it typed, as `due: { at, overdue }`, so an agent ranks rows by lateness from data instead of reading on-screen text. `at` is when the row is, or was, due, as an ISO-8601 date-time with seconds and its offset (`2026-03-01T17:00:00Z`); `overdue` is true once that time has passed, as the app's own data decides it. OUI never computes either: both come from the running app's data, as the row's key and title do.
+
+```tsx
+<InvoiceRow
+  agent={{
+    id: 'invoices.open',
+    description: 'Open the invoice',
+    item: { key: invoice.id, title: invoice.number, due: { at: invoice.dueAt, overdue: invoice.isOverdue } },
+  }}
+/>
+```
+
+The page state carries `due` with the row: a list's row (`lists`) and a display's row (`shown`, `useAgentFacts` with a binding whose `item` has one). A long list cut to index rows keeps each row's `due`, and the page digest stored history keeps writes it after the row's title, `Invoice 1042 [overdue since 2026-03-01]` or `Invoice 1043 [due 2026-04-01]` (the day as `at` writes it). A `due` the contract does not take is refused where it is checked (`@ouispec/contract/validate`, an eval suite or fixture, naming the field); at run time the page state reports the row without it, and `connectBindings` reports an `invalid-item-due` defect naming the row. `itemDueProblem`, `isItemDateTime`, `itemDue` and `itemDueText` (`@ouispec/bindings`) check and write one. A row without `due` is reported exactly as before.
 
 <!-- schema: agent-binding.json#/$defs/AgentItem -->
+
+<!-- schema: agent-binding.json#/$defs/AgentItemDue -->
 
 **Pages.** A page is described by its header's subtitle, or, declaring none, by what it offers. Where that visible copy does not say what the assistant needs (a subtitle written for the person), the page's component says it for the assistant only, in its doc comment's `@agentDescription` tag: `/** @agentDescription Make a song with sung lyrics, or an instrumental; every take is saved to Music. */`. It is then the page's description in the manifest and the knowledge, and the app's map says its first sentence on the page's line (`says`). Under route gates it goes only where its page goes, so a session that may not see the page is never told it. It changes nothing on screen, and a page without it is described as before. A page or a frame declares what it is called the same way, with `@agentTitle`: `/** @agentTitle Ready to send */`. It is then its title in the manifest, the knowledge, the app's map and `app.navigate`, in place of its menu label, its header's title or its component's name. A frame is never titled by the menu label of a page it frames.
 

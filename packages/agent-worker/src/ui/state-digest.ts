@@ -14,7 +14,9 @@
  * The digest is bounded (`DEFAULT_STATE_DIGEST_CHARS`, the host's
  * `maxStateDigestChars`) and deterministic: the surface acted on first, then
  * the page's own surfaces, the shells last (`surfaceRank`); each display's
- * facts by label; each list's count and the titles of its first rows. A host
+ * facts by label; each list's count and the titles of its first rows, a row
+ * with a due date (`AgentItem.due`) followed by it in brackets
+ * (`[overdue since 2026-03-01]`, `[due 2026-04-01]`). A host
  * chooses its own content (`stateDigest`, a function of the observations), or
  * none (`false`).
  *
@@ -22,7 +24,7 @@
  * (`pageAtStart`, page-at-start.ts).
  */
 import type { OUIObservationSnapshot } from 'oui-spec/spec';
-import { rowValue } from '@ouispec/bindings';
+import { itemDueText, rowDue, rowValue } from '@ouispec/bindings';
 import { PROBLEMS_OBSERVATION_ID, surfaceRank, type ObservationSchemas } from './observations.js';
 
 /** The longest digest of a page a stored answer, or a person's message, keeps, in characters, when the host sets none. */
@@ -103,13 +105,22 @@ function rowTitle(row: unknown, schema: SchemaNode | undefined): string | null {
   return textOf(row);
 }
 
+/**
+ * A row's title as the digest names it: clipped, with its due date when it has one (`AgentItem.due`), in
+ * brackets: `Invoice 1042 [overdue since 2026-03-01]`, `Invoice 1043 [due 2026-04-01]`.
+ */
+function namedRow(title: string, row: unknown): string {
+  const due = rowDue(row);
+  return `${clip(title, VALUE_CHARS)}${due ? ` [${itemDueText(due)}]` : ''}`;
+}
+
 /** A list: its name, how many rows it has, and the titles of its first rows. */
 function listPart(name: string, rows: readonly unknown[], schema: SchemaNode | undefined): string {
   const titles = rows
-    .map((row) => rowTitle(row, schema))
-    .filter((t): t is string => t !== null)
+    .map((row) => ({ row, title: rowTitle(row, schema) }))
+    .filter((r): r is { row: unknown; title: string } => r.title !== null)
     .slice(0, DIGEST_FIRST_ROWS)
-    .map((t) => clip(t, VALUE_CHARS));
+    .map(({ row, title }) => namedRow(title, row));
   if (titles.length === 0) return `${name}: ${rows.length}`;
   return `${name}: ${rows.length} (${titles.join(', ')}${rows.length > titles.length ? ', …' : ''})`;
 }
@@ -135,7 +146,7 @@ function shownParts(shown: readonly unknown[]): string[] {
     if (item) {
       display.count += 1;
       const title = textOf(item.title);
-      if (title && display.rows.length < DIGEST_FIRST_ROWS) display.rows.push(clip(title, VALUE_CHARS));
+      if (title && display.rows.length < DIGEST_FIRST_ROWS) display.rows.push(namedRow(title, { item }));
       continue;
     }
     if (isObject(entry.facts)) {
