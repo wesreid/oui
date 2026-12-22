@@ -476,7 +476,8 @@
         "name": "navigate",
         "input": {
           "path": "/reports"
-        }
+        },
+        "conversationId": "conv-fx-1"
       }
     },
     {
@@ -515,7 +516,8 @@
             }
           }
         },
-        "success": true
+        "success": true,
+        "conversationId": "conv-fx-1"
       }
     },
     {
@@ -524,7 +526,8 @@
         "turnId": "turn-fx-golden",
         "step": 0,
         "calledTools": true,
-        "final": false
+        "final": false,
+        "conversationId": "conv-fx-1"
       }
     },
     {
@@ -532,7 +535,8 @@
       "data": {
         "turnId": "turn-fx-golden",
         "text": "Your Reports page is now open, showing two saved reports:",
-        "step": 1
+        "step": 1,
+        "conversationId": "conv-fx-1"
       }
     },
     {
@@ -540,7 +544,8 @@
       "data": {
         "turnId": "turn-fx-golden",
         "text": " **Q3 results** and **Q2 results**.",
-        "step": 1
+        "step": 1,
+        "conversationId": "conv-fx-1"
       }
     },
     {
@@ -549,7 +554,8 @@
         "turnId": "turn-fx-golden",
         "step": 1,
         "calledTools": false,
-        "final": true
+        "final": true,
+        "conversationId": "conv-fx-1"
       }
     },
     {
@@ -565,7 +571,8 @@
           "cacheReadTokens": 2928,
           "cacheWriteTokens": 0
         },
-        "endReason": "complete"
+        "endReason": "complete",
+        "conversationId": "conv-fx-1"
       }
     }
   ],

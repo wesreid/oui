@@ -1,5 +1,12 @@
 # @ouispec/tier2-fixtures
 
+## 0.0.58
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/bindings@0.32.1
+
 ## 0.0.57
 
 ### Patch Changes

@@ -1,5 +1,20 @@
 # @ouispec/agent-worker
 
+## 0.67.1
+
+### Patch Changes
+
+- A tab takes a turn's events only from its own conversation. One person's tabs can share a room while each runs its own chat, and a tab briefly showed the "What next?" choices card of the other tab's chat; a click on it would have answered the wrong chat. A turn's id alone cannot tell the two apart: a tab with no turn running has no id to compare.
+
+  - agent-events: every turn event declares an optional `conversationId`, the conversation the turn belongs to. A realtime server on an older version accepts it: a turn event's payload admits properties it does not declare.
+  - agent-worker: every turn event says its conversation: text, round ends, tool calls and their results (a `present_options` choice among them), thinking, the approval card, the end and a failure, from `runAgentTurn` and from the runner's own events (a host's reply, a failed turn). A host's `filterEvent`, a host observing the turn and the room all see it. An event that already says its conversation (the approval card) is sent as it is.
+  - agent-core: `parseSocketEvent` carries `conversationId` on each turn event that says one (`ConversationScoped`), and on none from a worker that does not.
+  - agent-react: the provider leaves an event of another conversation to the tab running it, mid-turn or idle: its text, calls, thinking, choices, approval card, end and failure, and the host's `onEvent` is not called for it. A choices card from a worker that says no conversation is shown, like an approval card, only for the turn the tab is running, or when it runs none, so a superseded turn's card no longer appears over the next turn. A tool call's result still finishes the tab's own message of that call, by its id, and changes nothing else.
+
+- Updated dependencies
+  - @ouispec/agent-events@0.67.1
+  - @ouispec/agent-core@0.67.1
+
 ## 0.67.0
 
 ### Minor Changes
