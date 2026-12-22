@@ -81,7 +81,8 @@
       "data": {
         "turnId": "turn-note-2",
         "text": "The verse is as it was.",
-        "step": 0
+        "step": 0,
+        "conversationId": "conv-1"
       }
     },
     {
@@ -90,7 +91,8 @@
         "turnId": "turn-note-2",
         "step": 0,
         "calledTools": false,
-        "final": true
+        "final": true,
+        "conversationId": "conv-1"
       }
     },
     {
@@ -106,7 +108,8 @@
           "cacheReadTokens": 0,
           "cacheWriteTokens": 0
         },
-        "endReason": "complete"
+        "endReason": "complete",
+        "conversationId": "conv-1"
       }
     }
   ],

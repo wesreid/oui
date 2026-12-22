@@ -173,7 +173,8 @@
       "data": {
         "turnId": "turn-note-1",
         "text": "I made the chorus brighter and left the verse as it was.",
-        "step": 0
+        "step": 0,
+        "conversationId": "conv-1"
       }
     },
     {
@@ -184,7 +185,8 @@
         "name": "brighten_section",
         "input": {
           "section": "chorus"
-        }
+        },
+        "conversationId": "conv-1"
       }
     },
     {
@@ -196,7 +198,8 @@
         "input": {
           "kind": "decision",
           "text": "Chorus brighter; verse unchanged."
-        }
+        },
+        "conversationId": "conv-1"
       }
     },
     {
@@ -209,7 +212,8 @@
           "section": "chorus",
           "brightness": "+3 dB at 8 kHz"
         },
-        "success": true
+        "success": true,
+        "conversationId": "conv-1"
       }
     },
     {
@@ -223,7 +227,8 @@
           "kind": "decision",
           "text": "Chorus brighter; verse unchanged."
         },
-        "success": true
+        "success": true,
+        "conversationId": "conv-1"
       }
     },
     {
@@ -232,7 +237,8 @@
         "turnId": "turn-note-1",
         "step": 0,
         "calledTools": true,
-        "final": false
+        "final": false,
+        "conversationId": "conv-1"
       }
     },
     {
@@ -240,7 +246,8 @@
       "data": {
         "turnId": "turn-note-1",
         "text": "\n\nDone: the chorus is brighter, and I noted your decision.",
-        "step": 1
+        "step": 1,
+        "conversationId": "conv-1"
       }
     },
     {
@@ -249,7 +256,8 @@
         "turnId": "turn-note-1",
         "step": 1,
         "calledTools": false,
-        "final": true
+        "final": true,
+        "conversationId": "conv-1"
       }
     },
     {
@@ -265,7 +273,8 @@
           "cacheReadTokens": 0,
           "cacheWriteTokens": 0
         },
-        "endReason": "complete"
+        "endReason": "complete",
+        "conversationId": "conv-1"
       }
     }
   ],

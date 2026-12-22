@@ -142,6 +142,7 @@ import { approvalConfirmedBy, approvalRequirement, approvalToolNote, VOICE_APPRO
 import { buildApprovalPreview, declaredTitle } from './approvals/preview.js';
 import { readHostPreview, readValidation, type ApprovalHookContext, type ApprovalValidation } from './approvals/hooks.js';
 import { turnInfoOf } from './runtime/turn-info.js';
+import { conversationEmitAdapter } from './emit/conversation.js';
 import { startCallClock, stepClockFields, turnTiming, type CallClock } from './call-clock.js';
 import {
   approvalMarker,
@@ -302,9 +303,11 @@ function callResultPayload(result: unknown): { payload: unknown; success: boolea
  * round cap counts across segments.
  */
 export async function runAgentTurn(
-  config: AgentWorkerConfig,
+  hostConfig: AgentWorkerConfig,
   input: AgentTurnInput,
 ): Promise<AgentTurnResult> {
+  // Each turn event says its conversation: one person's tabs may share a room (emit/conversation.ts).
+  const config: AgentWorkerConfig = { ...hostConfig, emit: conversationEmitAdapter(hostConfig.emit, input.conversationId) };
   const maxRounds = config.maxToolRounds ?? DEFAULT_MAX_ROUNDS;
   const maxTokens = config.maxTokens ?? DEFAULT_MAX_TOKENS;
   // null: the model takes no temperature, so none is sent.

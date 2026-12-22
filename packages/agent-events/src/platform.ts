@@ -86,6 +86,12 @@ const approvalEvent = (description: string, def: string) => ({
 });
 
 const turnId: JsonSchema = { type: 'string', minLength: 1, description: 'The turn the event belongs to.' };
+const conversationId: JsonSchema = {
+  type: 'string',
+  minLength: 1,
+  description:
+    "The conversation the turn belongs to. One person's tabs can share a room while each runs its own conversation: a tab takes a turn's text, calls, thinking, cards and end only when this is its own conversation. Absent from a worker that does not say.",
+};
 const timestamp: JsonSchema = { type: 'number', description: 'When it happened, epoch ms.' };
 const step: JsonSchema = { type: 'integer', minimum: 0, description: 'The round (model step) of the turn, from 0.' };
 
@@ -93,7 +99,8 @@ const turnEvent = (description: string, properties: Record<string, JsonSchema>, 
   description,
   payload: {
     type: 'object',
-    properties: { turnId, ...properties, timestamp },
+    // An event's own `conversationId` (the approval card's, which it requires) is the one declared.
+    properties: { turnId, conversationId, ...properties, timestamp },
     required: ['turnId', ...required, 'timestamp'],
   } satisfies JsonSchema,
   rooms: [TURN_ROOM],

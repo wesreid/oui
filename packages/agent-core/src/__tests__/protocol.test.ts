@@ -160,3 +160,37 @@ describe('the rounds of a turn', () => {
     expect(parseSocketEvent(AGENT_SOCKET_EVENTS.ROUND_END, { turnId: 't', step: 0, calledTools: 'yes', final: true }, 'f')).toBeNull();
   });
 });
+
+describe('the conversation a turn event belongs to', () => {
+  const ofConversation: Array<[string, Record<string, unknown>]> = [
+    [AGENT_SOCKET_EVENTS.TOKEN, { text: 'Hi', step: 0 }],
+    [AGENT_SOCKET_EVENTS.TOKEN_CLEAR, {}],
+    [AGENT_SOCKET_EVENTS.ROUND_END, { step: 0, calledTools: true, final: true }],
+    [AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED, { toolUseId: 'call_1', name: 'present_options', input: {} }],
+    [AGENT_SOCKET_EVENTS.TOOL_CALL_COMPLETE, { toolUseId: 'call_1', name: 'present_options', result: { __present_options: true }, success: true }],
+    [AGENT_SOCKET_EVENTS.REASONING_STARTED, { reasoningId: 'r1' }],
+    [AGENT_SOCKET_EVENTS.REASONING_DELTA, { reasoningId: 'r1', text: 'Weighing it.' }],
+    [AGENT_SOCKET_EVENTS.REASONING_ENDED, { reasoningId: 'r1' }],
+    [AGENT_SOCKET_EVENTS.TURN_COMPLETE, { endReason: 'present_options' }],
+    [AGENT_SOCKET_EVENTS.TURN_ERROR, { error: { code: 'X', message: 'It broke.' } }],
+    [AGENT_SOCKET_EVENTS.ERROR, { message: 'It broke.' }],
+    [AGENT_SOCKET_EVENTS.APPROVAL_REQUIRED, { approvalId: 'call_1', tool: 'project_delete' }],
+  ];
+
+  it('is read from every turn event that says it', () => {
+    for (const [event, payload] of ofConversation) {
+      expect(parseSocketEvent(event, { turnId: 't1', conversationId: 'conv-1', ...payload }, 'f'), event).toMatchObject({ turnId: 't1', conversationId: 'conv-1' });
+    }
+  });
+
+  it('is absent from an event whose worker does not say, which is read as before', () => {
+    for (const [event, payload] of ofConversation) {
+      if (event === AGENT_SOCKET_EVENTS.APPROVAL_REQUIRED) continue;
+      for (const conversationId of [undefined, '', 7]) {
+        expect(parseSocketEvent(event, { turnId: 't1', conversationId, ...payload }, 'f'), event).not.toHaveProperty('conversationId');
+      }
+    }
+    // The approval card has always carried it, empty when the worker said none.
+    expect(parseSocketEvent(AGENT_SOCKET_EVENTS.APPROVAL_REQUIRED, { turnId: 't1', approvalId: 'call_1' }, 'f')).toMatchObject({ conversationId: '' });
+  });
+});

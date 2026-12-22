@@ -411,8 +411,28 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
     return live === null || turnId === undefined || turnId === live;
   };
 
+  /**
+   * The conversation an event says it belongs to, when that is not the tab's. One person's tabs can share
+   * a room while each runs its own conversation, so a tab hears the turns of the others. Nothing such a
+   * turn sends is this tab's — its text, calls, thinking, choices, approval card, end or failure — whatever
+   * turn this tab runs, and whether it runs one: a tab with no turn running has no turn id to tell them by.
+   * An event that names no conversation (from a worker that does not say) is judged by its turn alone.
+   */
+  const otherConversationOf = (event: AgentProtocolEvent): string | null => {
+    const of = 'conversationId' in event ? event.conversationId : undefined;
+    return typeof of === 'string' && of !== '' && of !== conversationIdRef.current ? of : null;
+  };
+
   // --- Protocol event handler ---
   const handleProtocolEvent = useCallback((event: AgentProtocolEvent) => {
+    const otherConversation = otherConversationOf(event);
+    if (otherConversation) {
+      addDebugLog('info', 'agent:state', `Not this tab's conversation: its ${event.type} is left to the tab running it`, {
+        conversationId: otherConversation,
+        turnId: event.turnId,
+      });
+      return;
+    }
     if ((event.type === 'done' || event.type === 'error') && liveTurnRef.current.starting) {
       // The tab's turn has no id yet: whose end this is cannot be told until it has.
       heldEndsRef.current.push(event);
@@ -496,8 +516,14 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
         break;
 
       case 'intent_result':
-        // Detect present_options tool results and surface them as interactive UI state.
-        if (event.result && typeof event.result === 'object' && (event.result as Record<string, unknown>).__present_options) {
+        // A choice for the person is the card of the turn in progress, as an approval card is: one a superseded
+        // turn, or a turn this tab is not running, still sends is not shown, and a click on it would answer it.
+        if (
+          event.result &&
+          typeof event.result === 'object' &&
+          (event.result as Record<string, unknown>).__present_options &&
+          ofLiveTurn(event.turnId)
+        ) {
           const payload = event.result as Record<string, unknown>;
           setPresentedOptions({
             prompt: (payload.prompt as string) ?? '',
@@ -505,6 +531,8 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
             style: (payload.style as string) ?? undefined,
           });
         }
+        // The call's own message, by its id, whichever turn ran it: a call this tab never showed changes nothing.
+        if (!event.callId) break;
         setMessages(prev => prev.map(m =>
           m.toolCall?.id === event.callId
             ? { ...m, toolCall: { ...m.toolCall!, status: event.success ? 'complete' as const : 'error' as const, result: event.result } }

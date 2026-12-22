@@ -1,5 +1,11 @@
 # @ouispec/agent-realtime
 
+## 0.67.1
+
+### Patch Changes
+
+- Depends on the current `@ouispec/agent-events`, whose turn events declare the conversation they belong to (`conversationId`).
+
 ## 0.67.0
 
 ### Patch Changes

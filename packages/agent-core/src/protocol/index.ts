@@ -57,7 +57,17 @@ export type AgentProtocolEvent =
   | ApprovalRequiredProtocolEvent
   | ReasoningEvent;
 
-export interface TokenEvent {
+/**
+ * The conversation a turn event belongs to (`conversationId` on the wire), when
+ * its worker says. One person's tabs can share a room while each runs its own
+ * conversation: a tab takes an event of another conversation for none of its
+ * own. Absent from a worker that does not say.
+ */
+export interface ConversationScoped {
+  conversationId?: string;
+}
+
+export interface TokenEvent extends ConversationScoped {
   type: 'token';
   content: string;
   turnId: string;
@@ -73,7 +83,7 @@ export interface TokenEvent {
  * shows or speaks only what the turn ends with holds each round's text until
  * this, and keeps it when `final`.
  */
-export interface RoundEndEvent {
+export interface RoundEndEvent extends ConversationScoped {
   type: 'round_end';
   step: number;
   calledTools: boolean;
@@ -81,12 +91,12 @@ export interface RoundEndEvent {
   turnId: string;
 }
 
-export interface TokenClearEvent {
+export interface TokenClearEvent extends ConversationScoped {
   type: 'token_clear';
   turnId: string;
 }
 
-export interface IntentCallEvent {
+export interface IntentCallEvent extends ConversationScoped {
   type: 'intent_call';
   id: string;
   intentId: string;
@@ -94,7 +104,7 @@ export interface IntentCallEvent {
   turnId: string;
 }
 
-export interface IntentResultEvent {
+export interface IntentResultEvent extends ConversationScoped {
   type: 'intent_result';
   callId: string;
   intentId: string;
@@ -155,7 +165,7 @@ export interface SessionUpdateEvent {
   turnId: string;
 }
 
-export interface ErrorEvent {
+export interface ErrorEvent extends ConversationScoped {
   type: 'error';
   code: string;
   message: string;
@@ -173,7 +183,7 @@ export interface ApprovalRequiredProtocolEvent extends Omit<ApprovalRequiredEven
  * its summary (sent only when the model returns one), `end` when it stops.
  * Until `end`, the turn is planning rather than acting.
  */
-export interface ReasoningEvent {
+export interface ReasoningEvent extends ConversationScoped {
   type: 'reasoning';
   phase: 'start' | 'delta' | 'end';
   /** The thinking block: its deltas and end repeat it. */
@@ -211,7 +221,7 @@ export function isTurnEndReason(value: unknown): value is TurnEndReason {
   return typeof value === 'string' && (TURN_END_REASONS as readonly string[]).includes(value);
 }
 
-export interface DoneEvent {
+export interface DoneEvent extends ConversationScoped {
   type: 'done';
   turnId: string;
   messageId?: string;
@@ -243,6 +253,9 @@ function isStep(value: unknown): value is number {
 export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: string): AgentProtocolEvent | null {
   const payload = (data ?? {}) as Record<string, unknown>;
   const turnId = (payload.turnId as string) ?? fallbackTurnId;
+  // Carried only when the worker said: an event with none is taken as it was before workers said.
+  const ofConversation: ConversationScoped =
+    typeof payload.conversationId === 'string' && payload.conversationId ? { conversationId: payload.conversationId } : {};
 
   switch (event) {
     case AGENT_SOCKET_EVENTS.TURN_STARTED:
@@ -255,16 +268,18 @@ export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: s
         content: (payload.text as string) ?? (payload.token as string) ?? (payload.content as string) ?? '',
         turnId,
         ...(isStep(payload.step) ? { step: payload.step } : {}),
+        ...ofConversation,
       };
 
     case AGENT_SOCKET_EVENTS.ROUND_END:
       if (!isStep(payload.step) || typeof payload.calledTools !== 'boolean' || typeof payload.final !== 'boolean') return null;
-      return { type: 'round_end', step: payload.step, calledTools: payload.calledTools, final: payload.final, turnId };
+      return { type: 'round_end', step: payload.step, calledTools: payload.calledTools, final: payload.final, turnId, ...ofConversation };
 
     case AGENT_SOCKET_EVENTS.TOKEN_CLEAR:
       return {
         type: 'token_clear',
         turnId,
+        ...ofConversation,
       };
 
     case AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED:
@@ -279,6 +294,7 @@ export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: s
           (payload.args as Record<string, unknown>) ??
           {},
         turnId,
+        ...ofConversation,
       };
 
     case AGENT_SOCKET_EVENTS.TOOL_CALL_COMPLETE:
@@ -290,6 +306,7 @@ export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: s
         success: (payload.success as boolean) ?? !(payload.error),
         durationMs: (payload.durationMs as number) ?? 0,
         turnId,
+        ...ofConversation,
       };
 
     case AGENT_SOCKET_EVENTS.TURN_COMPLETE:
@@ -300,20 +317,21 @@ export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: s
         usage: payload.usage as { promptTokens: number; completionTokens: number; totalTokens: number } | undefined,
         ...(isTurnStoppedReason(payload.stopReason) ? { stopReason: payload.stopReason } : {}),
         ...(isTurnEndReason(payload.endReason) ? { endReason: payload.endReason } : {}),
+        ...ofConversation,
       };
 
     case AGENT_SOCKET_EVENTS.REASONING_STARTED:
     case AGENT_SOCKET_EVENTS.REASONING_ENDED: {
       const id = payload.reasoningId;
       if (typeof id !== 'string' || !id) return null;
-      return { type: 'reasoning', phase: event === AGENT_SOCKET_EVENTS.REASONING_STARTED ? 'start' : 'end', id, turnId };
+      return { type: 'reasoning', phase: event === AGENT_SOCKET_EVENTS.REASONING_STARTED ? 'start' : 'end', id, turnId, ...ofConversation };
     }
 
     case AGENT_SOCKET_EVENTS.REASONING_DELTA: {
       const id = payload.reasoningId;
       const text = payload.text;
       if (typeof id !== 'string' || !id || typeof text !== 'string' || !text) return null;
-      return { type: 'reasoning', phase: 'delta', id, text, turnId };
+      return { type: 'reasoning', phase: 'delta', id, text, turnId, ...ofConversation };
     }
 
     case AGENT_SOCKET_EVENTS.TURN_ERROR: {
@@ -324,6 +342,7 @@ export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: s
         message: (errObj.message as string) ?? 'The agent turn failed',
         turnId,
         recoverable: (errObj.recoverable as boolean) ?? false,
+        ...ofConversation,
       };
     }
 
@@ -338,6 +357,7 @@ export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: s
         message: errorMessage,
         turnId,
         recoverable: (payload.recoverable as boolean) ?? (typeof errorObj === 'object' ? (errorObj as Record<string, unknown>)?.recoverable as boolean : false) ?? false,
+        ...ofConversation,
       };
     }
 

@@ -1,5 +1,11 @@
 # @ouispec/bindings
 
+## 0.32.1
+
+### Patch Changes
+
+- Depends on the current `@ouispec/agent-events`, whose turn events declare the conversation they belong to (`conversationId`).
+
 ## 0.32.0
 
 ### Minor Changes

@@ -15,6 +15,7 @@ import { createHttpApprovalStoreClient } from '../approvals/client.js';
 import { createHttpTurnStopClient, watchTurnStop, withLocalStop } from '../stop/turn-stop.js';
 import { teeEmitAdapter, type TurnEventObserver } from '../emit/tee.js';
 import { filterEmitAdapter } from '../emit/filter.js';
+import { conversationEmitAdapter } from '../emit/conversation.js';
 import { turnInfoOf, type AgentTurnChannel, type AgentTurnInfo } from './turn-info.js';
 import type { RealtimeEmitAdapter } from '../emit/types.js';
 import { withoutClientUI } from '../ui/snapshot.js';
@@ -224,11 +225,16 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
   });
   const roomEmit = config.realtime.emit ?? createHttpEmitAdapter({ url: config.realtime.url, apiKey: realtimeKey });
   /**
-   * The turn's emits: through the host's filter first when it has one, then to
-   * the host observing the turn, then to the room. What the filter drops
+   * The turn's emits: each saying the turn's conversation (emit/conversation.ts), through the host's filter
+   * first when it has one, then to the host observing the turn, then to the room. What the filter drops
    * reaches neither.
    */
-  const turnEmit = (turn: AgentTurnInfo, observe: TurnEventObserver | undefined, speculative?: SpeculativeTurn): RealtimeEmitAdapter => {
+  const turnEmit = (
+    conversationId: string,
+    turn: AgentTurnInfo,
+    observe: TurnEventObserver | undefined,
+    speculative?: SpeculativeTurn,
+  ): RealtimeEmitAdapter => {
     // A speculative turn's room hears it only once it is taken, in the order it was emitted; the host's observer at once.
     const room: RealtimeEmitAdapter = speculative ? { emit: (r, event, data) => speculative.defer(() => roomEmit.emit(r, event, data)) } : roomEmit;
     const observed = observe
@@ -237,12 +243,14 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
         )
       : room;
     const filter = config.filterEvent;
-    if (!filter) return observed;
-    return filterEmitAdapter(
-      observed,
-      (event, data) => filter(event, data, turn),
-      (error, event) => logger.error('[agent-sdk] The host’s event filter failed; the event was not sent', { turnId: turn.id, event, error: messageOf(error) }),
-    );
+    const filtered = filter
+      ? filterEmitAdapter(
+          observed,
+          (event, data) => filter(event, data, turn),
+          (error, event) => logger.error('[agent-sdk] The host’s event filter failed; the event was not sent', { turnId: turn.id, event, error: messageOf(error) }),
+        )
+      : observed;
+    return conversationEmitAdapter(filtered, conversationId);
   };
 
   /**
@@ -260,7 +268,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
     try {
       admitted = await config.beforeTurn(payload, asSent);
     } catch (error) {
-      return { outcome: await fail(payload, turnEmit(asSent, host.observe, host.speculative), error) };
+      return { outcome: await fail(payload, turnEmit(payload.conversationId, asSent, host.observe, host.speculative), error) };
     }
     if (admitted === null) {
       logger.info('[agent-sdk] Turn refused by the host’s beforeTurn; nothing was run', { turnId: payload.turnId, channel: asSent.channel });
@@ -270,7 +278,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
     const invalid = payloadRefusal(admitted) ?? (changed.length > 0 ? `it changed the turn's ${changed.join(', ')}` : null);
     if (invalid) {
       return {
-        outcome: await fail(payload, turnEmit(asSent, host.observe, host.speculative), new Error(`[agent-sdk] beforeTurn returned a turn that cannot run: ${invalid}`)),
+        outcome: await fail(payload, turnEmit(payload.conversationId, asSent, host.observe, host.speculative), new Error(`[agent-sdk] beforeTurn returned a turn that cannot run: ${invalid}`)),
       };
     }
     return { payload: admitted, turn: turnInfoOf(admitted, host.channel, admitted.channel) };
@@ -315,7 +323,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
       const { turnId, conversationId, userId, accountId, socketRoom, content, context, userToken, approval, resume } = payload;
       // A speculative turn's room events, stores and records wait until it is taken (runtime/speculative.ts).
       const gate = host.speculative;
-      const emit = turnEmit(turn, host.observe, gate);
+      const emit = turnEmit(conversationId, turn, host.observe, gate);
       const supersedes = Array.isArray(payload.supersedes) ? payload.supersedes.filter((id) => typeof id === 'string' && id) : [];
       // The message's files, by reference: anything that is not one is left out.
       // Each file once.
@@ -634,7 +642,7 @@ export function createAgentTurnRunner<TDb>(config: AgentRuntimeConfig<TDb>): Age
       if ('outcome' in admission) return admission.outcome;
       const { payload, turn } = admission;
       const { turnId, conversationId, userId, socketRoom } = payload;
-      const emit = turnEmit(turn, host.observe);
+      const emit = turnEmit(conversationId, turn, host.observe);
       logger.info('[agent-sdk] Answering turn with the host’s text', { turnId, conversationId, userId });
 
       let db: TDb;
