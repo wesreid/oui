@@ -167,6 +167,14 @@ export function hasNothingToChoose(kind: AnyControlKind, props: SchemaProps = {}
   return props.options.every(o => o.disabled);
 }
 
+/**
+ * What a field's and a switch's value say when nothing else describes it:
+ * how to give one, not what this one is for. Knowledge says the control's own
+ * words in their place (`actionWords`).
+ */
+export const TEXT_VALUE_WORDS = 'The text to put in the field, replacing what is there';
+export const TOGGLE_VALUE_WORDS = 'true to turn it on, false to turn it off';
+
 export function deriveValueSchema(kind: AnyControlKind, props: SchemaProps = {}): JsonSchema | null {
   if (isRegisteredKind(kind)) return registeredValueSchema(kind, props);
   switch (kind) {
@@ -174,13 +182,13 @@ export function deriveValueSchema(kind: AnyControlKind, props: SchemaProps = {})
     case 'dialog':
       return null;
     case 'toggle':
-      return { type: 'boolean', description: 'true to turn it on, false to turn it off' };
+      return { type: 'boolean', description: TOGGLE_VALUE_WORDS };
     case 'text': {
       if (props.inputType === 'number') return numberSchema(props);
       const format = props.inputType ? INPUT_FORMATS[props.inputType] : undefined;
       return {
         type: 'string',
-        description: 'The text to put in the field, replacing what is there',
+        description: TEXT_VALUE_WORDS,
         ...(props.minLength !== undefined ? { minLength: props.minLength } : {}),
         ...(props.maxLength !== undefined ? { maxLength: props.maxLength } : {}),
         ...(props.pattern !== undefined ? { pattern: props.pattern } : {}),

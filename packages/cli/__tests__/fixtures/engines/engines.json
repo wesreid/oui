@@ -64,7 +64,8 @@
       "description": "Reads a script aloud in a chosen voice.",
       "tasks": [],
       "inputs": [{ "id": "script", "label": "Script", "kind": "text", "description": "The words to say." }],
-      "parameters": [{ "id": "speed", "label": "Speed", "type": "number", "range": { "min": 0.5, "max": 2, "step": 0.1 }, "unit": "×", "default": 1, "description": "How fast it reads." }]
+      "parameters": [{ "id": "speed", "label": "Speed", "type": "number", "range": { "min": 0.5, "max": 2, "step": 0.1 }, "unit": "×", "default": 1, "description": "How fast it reads." }],
+      "prompting": ["For a clean read, add no other sound."]
     },
     {
       "id": "voice-b",
@@ -78,6 +79,7 @@
         { "id": "direction", "label": "Direction", "kind": "text", "description": "How to say them: a feeling, a pace." }
       ],
       "parameters": [],
+      "prompting": ["For a clean read, add no other sound.", "Give one direction, not several."],
       "availability": "limited",
       "availabilityNote": "In preview for some accounts."
     },

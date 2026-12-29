@@ -115,6 +115,11 @@
         "variants": { "description": "Its variants' names, when it has more than one.", "type": "array", "items": { "type": "string" } },
         "summary": { "description": "One paragraph: what it does and its tasks, carried on every page that uses it.", "$ref": "#/$defs/KnowledgeEntry" },
         "detail": { "description": "Each variant in full: what it does, each task with the inputs it takes and its limits, each input, each setting with its range, the limits, and how to write its prompt.", "$ref": "#/$defs/KnowledgeEntry" },
+        "directing": {
+          "description": "How to direct it for its best result: its engines' prompting rules, each said once, under the variants it holds for. A page that runs on the feature carries the rules of the variants it uses, whole. Absent when no engine has any.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/EngineDirecting" }
+        },
         "tasks": {
           "description": "Its variants' tasks, once each by capability and id, in their words: what the app-wide search joins to a control that declares one, and finds the feature by.",
           "type": "array",
@@ -128,6 +133,16 @@
         "usedBy": { "description": "Every control and room action that runs on it, on every page it is on.", "type": "array", "items": { "$ref": "#/$defs/EngineUse" } }
       },
       "required": ["title", "capabilities", "summary", "detail", "tasks", "inputs", "usedBy"],
+      "additionalProperties": false
+    },
+    "EngineDirecting": {
+      "description": "Rules for directing a feature that hold for the same variants.",
+      "type": "object",
+      "properties": {
+        "variants": { "description": "The variants they hold for, when the feature has more than one.", "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "rules": { "description": "The rules, one each, in the catalog's words.", "type": "array", "items": { "type": "string" }, "minItems": 1 }
+      },
+      "required": ["rules"],
       "additionalProperties": false
     },
     "EngineTaskWords": {
@@ -169,7 +184,8 @@
         "tool": { "description": "The action's tool name.", "type": "string" },
         "title": { "description": "The action's title.", "type": "string" },
         "where": { "description": "Where on the page a person finds it: its room, tab, dialog or menu path, in words; empty when it is on the page itself.", "type": "string" },
-        "task": { "description": "The task it does, by the task's label, when it declares one.", "type": "string" }
+        "task": { "description": "The task it does, by the task's label, when it declares one.", "type": "string" },
+        "variants": { "description": "The feature's variants that can run it, when that is not all of them.", "type": "array", "items": { "type": "string" }, "minItems": 1 }
       },
       "required": ["surface", "page", "route", "tool", "title", "where"],
       "additionalProperties": false

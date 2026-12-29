@@ -26,8 +26,8 @@ import type {
   RouteGates,
 } from '@ouispec/contract';
 
-import { pageEngines, scopeEngines } from './engines.js';
-import { NAVIGATION_SURFACE_ID, pageForPath, pageRouteForPath, routeMatcher, type ResolvedKnowledge } from './manifest.js';
+import { directingEntry, pageEngines, scopeEngines } from './engines.js';
+import { NAVIGATION_SURFACE_ID, pageForPath, pageRouteForPath, routeMatcher, type ResolvedEntry, type ResolvedKnowledge } from './manifest.js';
 import { scopedNavigationSurface } from './navigation.js';
 
 /** Which gates the session may see: true for a gate its person has (a brand's feature, an audience). */
@@ -445,11 +445,11 @@ export interface ResolveKnowledgeOptions {
  * `map`), then the frame, the page in full with its relationships and
  * recipes, one paragraph for each adjacent page, and one for each feature the
  * page or its frame runs on (`engines`: its summary; the whole of it is read
- * with `oui.guide`). With `allows`, as the session sees the build.
+ * with `oui.guide`), then how to direct each (`directingEntry`). With `allows`, as the session sees the build.
  */
 export function resolveKnowledge(knowledge: GeneratedKnowledge, path: string, options: ResolveKnowledgeOptions = {}): ResolvedKnowledge {
   const scoped = scopeKnowledge(knowledge, options.allows);
-  const entries: KnowledgeEntry[] = [scoped.overview];
+  const entries: ResolvedEntry[] = [scoped.overview];
   const workflows: KnowledgeRecipe[] = [];
   // The frame is on the page too: what it offers comes first, as it is always
   // there, and so do the recipes of the rooms it holds open.
@@ -475,7 +475,10 @@ export function resolveKnowledge(knowledge: GeneratedKnowledge, path: string, op
     }
     engines.push(page);
   }
-  const summaries = new Map(engines.flatMap(part => pageEngines(scoped, part)).map(e => [e.title, e.summary]));
-  entries.push(...summaries.values());
+  const used = [...new Map(engines.flatMap(part => pageEngines(scoped, part)).map(e => [e.title, e])).values()];
+  entries.push(...used.map(e => e.summary));
+  // How to direct each, by the rules of the variants this page runs on: read where the work is done, without asking.
+  const surfaces = new Set(engines.map(part => part.surface));
+  entries.push(...used.flatMap(e => directingEntry(e, surfaces) ?? []));
   return { map: scoped.overview, entries, workflows };
 }

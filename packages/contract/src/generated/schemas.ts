@@ -2775,6 +2775,13 @@ export const CONTRACT_SCHEMAS = {
             "description": "Each variant in full: what it does, each task with the inputs it takes and its limits, each input, each setting with its range, the limits, and how to write its prompt.",
             "$ref": "#/$defs/KnowledgeEntry"
           },
+          "directing": {
+            "description": "How to direct it for its best result: its engines' prompting rules, each said once, under the variants it holds for. A page that runs on the feature carries the rules of the variants it uses, whole. Absent when no engine has any.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EngineDirecting"
+            }
+          },
           "tasks": {
             "description": "Its variants' tasks, once each by capability and id, in their words: what the app-wide search joins to a control that declares one, and finds the feature by.",
             "type": "array",
@@ -2805,6 +2812,32 @@ export const CONTRACT_SCHEMAS = {
           "tasks",
           "inputs",
           "usedBy"
+        ],
+        "additionalProperties": false
+      },
+      "EngineDirecting": {
+        "description": "Rules for directing a feature that hold for the same variants.",
+        "type": "object",
+        "properties": {
+          "variants": {
+            "description": "The variants they hold for, when the feature has more than one.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "rules": {
+            "description": "The rules, one each, in the catalog's words.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "rules"
         ],
         "additionalProperties": false
       },
@@ -2896,6 +2929,14 @@ export const CONTRACT_SCHEMAS = {
           "task": {
             "description": "The task it does, by the task's label, when it declares one.",
             "type": "string"
+          },
+          "variants": {
+            "description": "The feature's variants that can run it, when that is not all of them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
           }
         },
         "required": [
@@ -6681,6 +6722,7 @@ export const CONTRACT_TYPES = {
   AppMapLine: 'generated-knowledge.json#/$defs/AppMapLine',
   KnowledgeRecipe: 'generated-knowledge.json#/$defs/KnowledgeRecipe',
   EngineKnowledge: 'generated-knowledge.json#/$defs/EngineKnowledge',
+  EngineDirecting: 'generated-knowledge.json#/$defs/EngineDirecting',
   EngineTaskWords: 'generated-knowledge.json#/$defs/EngineTaskWords',
   EngineInputWords: 'generated-knowledge.json#/$defs/EngineInputWords',
   EngineUse: 'generated-knowledge.json#/$defs/EngineUse',

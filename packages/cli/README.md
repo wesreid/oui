@@ -95,13 +95,13 @@ A field that sets one of the engine's settings names it with `parameter` (a room
 
 With a catalog the build refuses a `capability` it does not name, a `task` none of its engines does, a setting none of them has or one whose type is not the field's; a `task` or `parameter` always needs its `capability`. The knowledge then has:
 
-- `engines`: a feature each, with a summary, its detail (every variant's tasks, inputs, settings, limits and prompting rules) and `usedBy`, every control and room action that runs on it with its page;
-- on each page, the features it uses (`engines`), and beside each control and room action in its detail, `Runs on <feature> (<task>)`; `resolveKnowledge` carries the summary of each feature a page uses with that page;
+- `engines`: a feature each, with a summary, its detail (every variant's tasks, inputs, settings, limits and prompting rules), `directing` (the prompting rules, each once under the variants it holds for) and `usedBy`, every control and room action that runs on it with its page;
+- on each page, the features it uses (`engines`), and beside each control and room action in its detail, `Runs on <feature> (<task>)`; `resolveKnowledge` carries the summary of each feature a page uses with that page, and how to direct it: the rules of the variants that page runs on, whole, which the assistant reads there without asking. A page's rules may take 24,000 characters (`PAGE_DIRECTING_CHARS`); a build over that fails;
 - one line on the app's map naming every feature, each read whole by its name with `ui_guide { page }`, as a page is.
 
 No engine is put into every page: `ui_guide { page: "<feature>" }` reads one whole (with its uses, scoped to the pages the session may see), and `ui_find` ranks features and pages beside the actions, finding a control by its engine's words too ("does the picture generator take a reference picture?" finds the control that generates, with what it takes, then the feature).
 
-A room action's line in its page's detail also says, briefly, what it takes: each input by name, "(required)" when it must be given, and the first clause of what it is, within 160 characters (`ROOM_INPUT_CHARS`).
+A room action's line in its page's detail also says, briefly, what it takes: each input by name, "(required)" when it must be given, and the first clause of what it is, within 160 characters (`ROOM_INPUT_CHARS`). A field's or a switch's value is said by its binding's own description ("A shot’s ambience, effects, and what carries across the cut"), not by the generic words for putting text in a field.
 
 ## One build, several brands: gated routes
 

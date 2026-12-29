@@ -14,7 +14,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { createKnowledgeLookup, resolveKnowledge, type ControlTable, type ManifestAction, type RoomCatalogData } from '@ouispec/bindings';
+import { createKnowledgeLookup, resolveKnowledge, TEXT_VALUE_WORDS, TOGGLE_VALUE_WORDS, type ControlTable, type ManifestAction, type RoomCatalogData } from '@ouispec/bindings';
 
 import { engineIndex, withEngineSettings } from '../src/engines.js';
 import { generate, resolveConfig, type GenerateResult, type OuiConfigFile } from '../src/index.js';
@@ -73,6 +73,29 @@ const ROOM: RoomCatalogData = {
       effect: job,
       capability: 'image',
       task: 'expand',
+    },
+    // A field and a switch the room binds: their values carry only the generic words.
+    {
+      kind: 'action',
+      id: 'caption-sound',
+      title: 'Sound',
+      description: 'Type into “Sound”: A shot’s ambience, effects, and what carries across the cut. It is one per row: say which row with `item`.',
+      control: 'Shot › Sound',
+      input: {
+        type: 'object',
+        properties: { value: { type: 'string', description: TEXT_VALUE_WORDS }, item: { type: 'string', description: 'Which one' } },
+        required: ['value', 'item'],
+      },
+      effect: 'edit',
+    },
+    {
+      kind: 'action',
+      id: 'caption-quiet',
+      title: 'Quiet',
+      description: 'Turn on or off “Quiet”: Whether the shot has no sound of its own.',
+      control: 'Shot › Quiet',
+      input: { type: 'object', properties: { value: { type: 'boolean', description: TOGGLE_VALUE_WORDS } } },
+      effect: 'edit',
     },
     {
       kind: 'action',
@@ -203,10 +226,22 @@ describe('the engines an app’s features run on', () => {
     expect(imaging.summary.content).toBe(
       "Studio Imaging, an engine the app's features run on: Makes pictures from a prompt, following up to ten reference pictures, and edits a picture: by an instruction in words, by filling or removing what is selected, by widening the canvas, or by lighting it again. " +
         'It does: Generate from a prompt, Edit by instruction, Remove an object, Expand the canvas. ' +
-        'Its inputs, settings, limits and how to write its prompt: read "Studio Imaging" whole by its name, as a page is read.',
+        'Its inputs, settings and limits: read "Studio Imaging" whole by its name, as a page is read.',
     );
     const text = JSON.stringify(result.knowledge);
     for (const id of ['pictures-v3', 'voice-a', 'voice-b', 'depth-x']) expect(text).not.toContain(id);
+  });
+
+  it('says how to direct each feature, a rule once under the variants it holds for', () => {
+    const [imaging, voice] = result.knowledge.engines!;
+    // One engine: its rules, with no variant to name.
+    expect(imaging.directing).toEqual([
+      { rules: ['Put text the picture shows in quotation marks, exactly as it should read.', 'Say what is there instead of what is not: there is no negative prompt.'] },
+    ]);
+    expect(voice.directing).toEqual([
+      { variants: ['Natural', 'Expressive'], rules: ['For a clean read, add no other sound.'] },
+      { variants: ['Expressive'], rules: ['Give one direction, not several.'] },
+    ]);
   });
 
   it('joins each feature to the controls and room actions that run on it, with the task each does', () => {
@@ -235,6 +270,18 @@ describe('the engines an app’s features run on', () => {
     expect(result.knowledge.pages.find(p => p.surface === 'page:ProfilePage')!.engines).toBeUndefined();
   });
 
+  it('says what a room’s field is for in its binding’s words, not how text is put in a field', () => {
+    const editor = result.knowledge.pages.find(p => p.surface === 'page:ImageEditorPage')!.detail.content;
+    expect(editor).toContain(
+      '- Sound [image_room_caption_sound]: Shot › Sound. Takes value (required): A shot’s ambience, effects, and what carries across the cut; item (required): Which one.',
+    );
+    expect(editor).toContain('- Quiet [image_room_caption_quiet]: Shot › Quiet. Takes value: Whether the shot has no sound of its own.');
+    expect(editor).not.toContain(TEXT_VALUE_WORDS);
+    // The tool itself still says how a value is given.
+    const tool = result.manifest.surfaces.flatMap(s => s.actions).find(a => a.name === 'image_room_caption_sound')!;
+    expect(tool.input.properties!.value.description).toBe(TEXT_VALUE_WORDS);
+  });
+
   it('gives a field and a room input that set an engine setting its range, choices, default and words', () => {
     const actions = result.manifest.surfaces.flatMap(s => s.actions);
     // The catalog's range, narrowed to the control's own.
@@ -257,6 +304,33 @@ describe('the engines an app’s features run on', () => {
     expect(titles('/images/create')).toContain('Studio Imaging: what it can do');
     expect(titles('/images/create')).not.toContain('Studio Voice: what it can do');
     expect(titles('/profile').some(t => t.endsWith(': what it can do'))).toBe(false);
+  });
+
+  it('carries how to direct each used feature with its page, whole, and no other feature’s', () => {
+    const directing = (path: string) => resolveKnowledge(result.knowledge, path).entries.filter(e => e.kind === 'directing');
+    expect(directing('/images/create')).toEqual([
+      {
+        kind: 'directing',
+        title: 'How to direct Studio Imaging',
+        content: '- Put text the picture shows in quotation marks, exactly as it should read.\n- Say what is there instead of what is not: there is no negative prompt.',
+      },
+    ]);
+    expect(directing('/voices').map(e => e.content)).toEqual([
+      'Natural, Expressive:\n- For a clean read, add no other sound.\nExpressive:\n- Give one direction, not several.',
+    ]);
+    expect(directing('/profile')).toEqual([]);
+  });
+
+  it('fails a build whose page would carry more rules than an assistant is shown whole, naming the feature', async () => {
+    const root = app();
+    const catalog = JSON.parse(readFileSync(join(root, 'engines/engines.json'), 'utf8'));
+    catalog.engines[0].prompting = Array.from({ length: 300 }, (_, i) => `Rule ${i}: ${'say it in words '.repeat(6)}.`);
+    writeFileSync(join(root, 'engines/engines.json'), JSON.stringify(catalog));
+    const over = (await run(root)).errors;
+    expect(over.map(e => e.message)).toEqual([
+      expect.stringMatching(/^page:ImageEditorPage: how to direct what it runs on takes \d+ characters, over 24000 \(Studio Imaging \d+\)/),
+      expect.stringMatching(/^page:ImagesCreatePage: /),
+    ]);
   });
 
   it('lists every feature on the app’s map, within its budget', () => {
@@ -321,6 +395,12 @@ describe('the lookup over a build with engines', () => {
     const results = find('/profile', 'remove an object from a photo');
     expect(results[0]).toMatchObject({ tool: 'image_room_generative_remove', page: 'Image Editor', runsOn: ['Studio Imaging (Remove an object)'] });
     expect(results.findIndex(r => r.tool === 'profile_photo_remove')).toBeGreaterThan(0);
+  });
+
+  it('gives the rules for directing a feature that the words ask about, beside the results', () => {
+    const data = (at('/profile').find({ query: 'a clean read with no other sound' }) as { data: Record<string, unknown> }).data;
+    expect(data.directing).toEqual([{ feature: 'Studio Voice', variants: ['Natural', 'Expressive'], rule: 'For a clean read, add no other sound.' }]);
+    expect((at('/profile').find({ query: 'upload my photo' }) as { data: Record<string, unknown> }).data.directing).toBeUndefined();
   });
 
   it('finds a page by what it is called, with the way there', () => {
