@@ -157,6 +157,8 @@ A placement the worker does not know fails when the adapter is created, naming t
 
 An unknown placement fails when the adapter is created (`KNOWLEDGE_PLACEMENTS`).
 
+With `'prompt'` and `'page-block'`, how to direct the features the page runs on (the entries `resolveKnowledge` marks `kind: 'directing'`: short rules for writing a prompt, a script or a setting) follows the page's knowledge in a section of its own, whole, within `DIRECTING_PROMPT_CHARS` (25,000). It never takes the page's 12,000 characters and is never cut; the generator fails a build whose page would need more. With `'index'` they are listed by title and read with `ui_guide`, as every entry is.
+
 `pageContext` (on `AgentWorkerConfig`) is what the host says about the page the turn was sent from: its address, the thing in focus. It is called with the same context as `systemPrompt` and rendered at the start of the page's block, before the page's knowledge and `<page_index>`. A host that gives it renders none of that in `systemPrompt`, so a turn's system prompt is the same whatever page it is sent from; with `'page-block'`, the system prompt is then the same for every turn of every user of a build, and is read from the cache on a turn's first call.
 
 ### What history keeps of the pages

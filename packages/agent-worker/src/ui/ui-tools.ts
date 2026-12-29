@@ -640,7 +640,8 @@ function findTool(shared: Shared): RegisteredTool {
       'Searches every action of the whole app, on every page, by what it does: for each match, what it is, the page it is on, ' +
       'the way to it from the page the user is on (the pages to go to and the controls to open), and what it needs first ' +
       '(an open item, a row, a selection, the user’s approval, an attached file). Use it before saying something cannot be done, ' +
-      'and to find where a capability lives. It only reads: go there, then use that page’s own actions.',
+      'and to find where a capability lives. When the words ask how to direct a feature ("no background noise", "a pause in the speech"), ' +
+      'its rules for that come with them (`directing`). It only reads: go there, then use that page’s own actions.',
     inputSchema: {
       type: 'object',
       properties: {

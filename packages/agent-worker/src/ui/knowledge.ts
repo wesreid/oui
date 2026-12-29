@@ -23,6 +23,11 @@
  * and a workflow's steps, are read with `ui_guide` when they are needed, and
  * the prompt says what is not shown and how to read it.
  *
+ * How to direct the features the page runs on (`kind: 'directing'`: short rules
+ * for writing a prompt, a script or a setting) is a section of its own within
+ * `DIRECTING_PROMPT_CHARS`, never cut and never taking the page's room: a
+ * model that has to ask how to direct a feature writes for it without asking.
+ *
  * Where the page's part goes is the host's choice (`config.ui.knowledgePlacement`).
  * `'prompt'`, the default, renders it into the system prompt as above. The
  * system prompt then changes with the page, and every turn sent from another
@@ -54,6 +59,13 @@ const WHOLE_ENTRY_CHARS = 1_500;
 export const KNOWLEDGE_PAGE_CHARS = 12_000;
 /** The app's map the system prompt carries at most, in characters, apart from the page's knowledge. */
 export const APP_MAP_PROMPT_CHARS = 10_000;
+
+/**
+ * How to direct what the page runs on, in characters, apart from the page's
+ * knowledge. The generator fails a build whose page needs more (bindings'
+ * `PAGE_DIRECTING_CHARS`); an entry past it is shown as any other.
+ */
+export const DIRECTING_PROMPT_CHARS = 25_000;
 
 /** What a UI client sends: the knowledge for the page the user is on. */
 export type ClientKnowledge = ResolvedKnowledge;
@@ -125,30 +137,70 @@ function cutAt(text: string, max: number): string {
   return text.slice(0, end > max / 2 ? end : max);
 }
 
+const DIRECTING_HEAD =
+  '## How to Direct What This Page Makes\n\n' +
+  'Write every prompt, script, description and setting for these by their rules, for the variant it will run on. ' +
+  'Choose with them too: which variant suits, and what to ask for or leave out.\n\n';
+
+const wholeEntry = (e: ClientKnowledge['entries'][number]) => `### ${e.title}\n${e.content}`;
+
+/** The page's directing entries that fit their own section, in order, and every other entry. */
+function splitDirecting(entries: ClientKnowledge['entries']): { directing: ClientKnowledge['entries']; rest: ClientKnowledge['entries'] } {
+  const directing: ClientKnowledge['entries'] = [];
+  const rest: ClientKnowledge['entries'] = [];
+  let used = DIRECTING_HEAD.length;
+  for (const e of entries) {
+    const size = wholeEntry(e).length + 2;
+    if (e.kind === 'directing' && used + size <= DIRECTING_PROMPT_CHARS) {
+      directing.push(e);
+      used += size;
+    } else rest.push(e);
+  }
+  return { directing, rest };
+}
+
 /**
- * The knowledge as a prompt section, within `maxChars`: every entry whole when
+ * The knowledge as prompt sections: the page's, within `maxChars`
+ * (`renderPageKnowledge`), then how to direct what it runs on, whole.
+ */
+export function renderClientKnowledge(knowledge: ClientKnowledge, maxChars = KNOWLEDGE_PROMPT_CHARS, offered: OfferedTools = EVERY_TOOL): string {
+  const { directing, rest } = splitDirecting(pageEntriesOf(knowledge));
+  return [
+    renderPageKnowledge(rest, knowledge.workflows, maxChars, offered),
+    directing.length ? DIRECTING_HEAD + directing.map(wholeEntry).join('\n\n') : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/**
+ * The page's entries and workflows as a prompt section, within `maxChars`: every entry whole when
  * all of it fits, and every workflow with its steps. Over that, small entries
  * stay whole, a large one is cut at a line with a note saying how much is left
  * and how to read it, and the workflows are listed by name to be read one at a
  * time. `ui_guide` is named only to a step that offers it (`offered`): a step
  * that does not is told what is not shown, and not how to read it.
  */
-export function renderClientKnowledge(knowledge: ClientKnowledge, maxChars = KNOWLEDGE_PROMPT_CHARS, offered: OfferedTools = EVERY_TOOL): string {
+function renderPageKnowledge(
+  pageEntries: ClientKnowledge['entries'],
+  workflowsOfPage: ClientKnowledge['workflows'],
+  maxChars: number,
+  offered: OfferedTools,
+): string {
   const entryHead = '## Platform Knowledge (Context-Aware)\n\n';
   const workflowHead = '## Active Workflows\n\n';
-  const whole = (e: ClientKnowledge['entries'][number]) => `### ${e.title}\n${e.content}`;
-  const wholeWorkflows = knowledge.workflows.map((w) => `### ${w.name}\n${workflowText(w)}`).join('\n\n');
+  const whole = wholeEntry;
+  const wholeWorkflows = workflowsOfPage.map((w) => `### ${w.name}\n${workflowText(w)}`).join('\n\n');
   const sections = (entries: string[], workflows: string) =>
     [entries.length ? entryHead + entries.join('\n\n') : '', workflows ? workflowHead + workflows : '']
       .filter(Boolean)
       .join('\n\n');
 
-  const pageEntries = pageEntriesOf(knowledge);
   const all = sections(pageEntries.map(whole), wholeWorkflows);
   if (all.length <= maxChars) return all;
 
   // The workflows by name: each read whole with the tool.
-  const named = knowledge.workflows.length
+  const named = workflowsOfPage.length
     ? renderRule(
         {
           tools: [KNOWLEDGE_TOOL],
@@ -156,7 +208,7 @@ export function renderClientKnowledge(knowledge: ClientKnowledge, maxChars = KNO
           otherwise: 'Their steps are not shown here.\n',
         },
         offered,
-      ) + knowledge.workflows.map((w) => `- ${w.name}`).join('\n')
+      ) + workflowsOfPage.map((w) => `- ${w.name}`).join('\n')
     : '';
   const workflowsSize = named ? workflowHead.length + named.length + 2 : 0;
 
