@@ -22,9 +22,12 @@ What the generator emits from it, in the knowledge's `engines`, a feature each:
 
 - **summary**: one paragraph, what the feature does and its tasks. A page whose controls or rooms run on it lists it (`PageKnowledge.engines`), and `resolveKnowledge` carries the summary with that page's knowledge.
 - **detail**: each variant in full, a section each: each task with the inputs it takes and its limits, each input with its kind and how many, each setting with its range, unit, options and default, the limits, and the prompting rules.
+- **directing**: the prompting rules again, each said once under the variants it holds for: a rule several variants share word for word names them all.
 - **usedBy**: every control and room action that runs on it, with its page and where on the page it is.
 
-A page's knowledge names the feature beside each control that runs on it, and the app's map lists every feature by name. No engine is stuffed into every page: the whole of one is read by its name with `oui.guide` (`page` set to the feature's name, as for a page), which adds where it is used, scoped to the pages the session may see; and `oui.find` ranks engines with the actions, a control that runs on one found by its engine's words too ("does the picture generator take a reference picture?").
+A page's knowledge names the feature beside each control that runs on it, and the app's map lists every feature by name. How to direct a feature is read where the work is done, without asking: `resolveKnowledge` gives a page one entry for each feature it runs on (`kind: 'directing'`), with the rules of the variants the page's own controls and rooms run on and no others. The agent worker shows those entries whole, in a section of their own, whatever else of the page's knowledge it cuts. They may take 24,000 characters a page (`PAGE_DIRECTING_CHARS`): a build whose page needs more fails, naming what each feature takes, so rules are kept short and never dropped. `oui.find` gives the rules its words ask about beside its results (`directing`, up to three).
+
+No engine is stuffed into every page: the whole of one is read by its name with `oui.guide` (`page` set to the feature's name, as for a page), which adds where it is used, scoped to the pages the session may see; and `oui.find` ranks engines with the actions, a control that runs on one found by its engine's words too ("does the picture generator take a reference picture?").
 
 <!-- schema: engine-catalog.json -->
 
@@ -37,3 +40,5 @@ A page's knowledge names the feature beside each control that runs on it, and th
 <!-- schema: engine-catalog.json#/$defs/EngineParameter -->
 
 <!-- schema: generated-knowledge.json#/$defs/EngineKnowledge -->
+
+<!-- schema: generated-knowledge.json#/$defs/EngineDirecting -->

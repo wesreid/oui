@@ -11,6 +11,7 @@
 
 import {
   actionsOfPage,
+  actionWords,
   capabilitiesOf,
   isKeyframeable,
   NAVIGATE_ACTION_ID,
@@ -26,6 +27,8 @@ import {
   PROBLEMS_OBSERVATION_ID,
   ROOM_RUN_COMMAND_ID,
   ROOM_SET_PROPERTIES_ID,
+  TEXT_VALUE_WORDS,
+  TOGGLE_VALUE_WORDS,
   toolName,
   type JsonSchema,
   type KnowledgeEntry,
@@ -97,7 +100,7 @@ export function generateKnowledge(
         const at = part.routes.includes('*') ? '*' : part.routes[0];
         uses.set(run.feature, [
           ...(uses.get(run.feature) ?? []),
-          { surface: part.surface, page: part.title, route: at, tool, title, where, ...(run.task ? { task: run.task } : {}) },
+          { surface: part.surface, page: part.title, route: at, tool, title, where, ...(run.task ? { task: run.task } : {}), ...(run.variants ? { variants: run.variants } : {}) },
         ]);
       }
     };
@@ -247,8 +250,8 @@ function detail(
         // index that lists the tool by name, give neither. Knowledge says where a
         // person does each, what it takes, briefly, and what it runs on.
         // Its input as the manifest has it: with the engine settings it sets carried from the catalog.
-        const input = surface.actions.find(m => m.id === `${catalog.room}/action/${a.id}`)?.input ?? a.input;
-        const more = `${inputWords(input)}${engineNote(runsOf(a))}`;
+        const manifested = surface.actions.find(m => m.id === `${catalog.room}/action/${a.id}`);
+        const more = `${inputWords(manifested?.input ?? a.input, manifested ? actionWords(manifested) : a.description)}${engineNote(runsOf(a))}`;
         lines.push(`- ${a.title} [${roomToolName(catalog.room, a.id)}]: ${a.control}${a.destructive ? ' (confirm first)' : ''}${more ? `.${more}` : ''}`);
       }
     }
@@ -346,15 +349,21 @@ function effectNote(a: ManifestAction, api: ReadonlyMap<string, ApiOperation>): 
 /** The most characters a room action's inputs take on its knowledge line, and one input's words. */
 export const ROOM_INPUT_CHARS = 160;
 const INPUT_WORDS_CHARS = 60;
+/** What a bound field is for, said in place of the generic words of its value. */
+const FIELD_WORDS_CHARS = 120;
+/** The words a field's or a switch's value has when nothing says what this one is for. */
+const GENERIC_VALUE_WORDS: ReadonlySet<string> = new Set([TEXT_VALUE_WORDS, TOGGLE_VALUE_WORDS]);
 
 /**
  * What a room action takes, briefly, for its knowledge line: each input by
  * name, "(required)" when it must be given, and the first clause of what it is
  * (or its choices), within `ROOM_INPUT_CHARS`; "…" when more is in the tool. A
  * family's `op` (a line per member) is its members' names, which the index
- * lists already, so it is said as how many.
+ * lists already, so it is said as how many. A field's or a switch's value whose
+ * words are the generic ones is said by the action's `own` words: what the
+ * field is for, as its binding describes it.
  */
-export function inputWords(input: JsonSchema): string {
+export function inputWords(input: JsonSchema, own = ''): string {
   const required = new Set(input.required ?? []);
   const parts: string[] = [];
   for (const [name, schema] of Object.entries(input.properties ?? {}) as [string, JsonSchema][]) {
@@ -364,7 +373,9 @@ export function inputWords(input: JsonSchema): string {
       ? `one of ${choices.length}`
       : choices
         ? `one of ${choices.join('|')}`
-        : clause(schema.description ?? '');
+        : own && GENERIC_VALUE_WORDS.has(schema.description ?? '')
+          ? clause(own, FIELD_WORDS_CHARS)
+          : clause(schema.description ?? '');
     if (!what) continue;
     parts.push(`${name}${required.has(name) ? ' (required)' : ''}: ${what}`);
   }
@@ -378,10 +389,10 @@ export function inputWords(input: JsonSchema): string {
   return ` Takes ${text}.`;
 }
 
-/** A description's first clause, within `INPUT_WORDS_CHARS`: up to its first full stop, colon or semicolon. */
-function clause(text: string): string {
+/** A description's first clause, within `max` characters: up to its first full stop, colon or semicolon. */
+function clause(text: string, max = INPUT_WORDS_CHARS): string {
   const first = text.trim().split(/(?<=[a-z0-9)])[.;:](?:\s|$)/i)[0].trim();
-  return first.length > INPUT_WORDS_CHARS ? `${first.slice(0, INPUT_WORDS_CHARS - 1).trimEnd()}…` : first;
+  return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first;
 }
 
 function params(input: JsonSchema): string {

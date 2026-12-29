@@ -619,9 +619,12 @@ What the generator emits from it, in the knowledge's `engines`, a feature each:
 
 - **summary**: one paragraph, what the feature does and its tasks. A page whose controls or rooms run on it lists it (`PageKnowledge.engines`), and `resolveKnowledge` carries the summary with that page's knowledge.
 - **detail**: each variant in full, a section each: each task with the inputs it takes and its limits, each input with its kind and how many, each setting with its range, unit, options and default, the limits, and the prompting rules.
+- **directing**: the prompting rules again, each said once under the variants it holds for: a rule several variants share word for word names them all.
 - **usedBy**: every control and room action that runs on it, with its page and where on the page it is.
 
-A page's knowledge names the feature beside each control that runs on it, and the app's map lists every feature by name. No engine is stuffed into every page: the whole of one is read by its name with `oui.guide` (`page` set to the feature's name, as for a page), which adds where it is used, scoped to the pages the session may see; and `oui.find` ranks engines with the actions, a control that runs on one found by its engine's words too ("does the picture generator take a reference picture?").
+A page's knowledge names the feature beside each control that runs on it, and the app's map lists every feature by name. How to direct a feature is read where the work is done, without asking: `resolveKnowledge` gives a page one entry for each feature it runs on (`kind: 'directing'`), with the rules of the variants the page's own controls and rooms run on and no others. The agent worker shows those entries whole, in a section of their own, whatever else of the page's knowledge it cuts. They may take 24,000 characters a page (`PAGE_DIRECTING_CHARS`): a build whose page needs more fails, naming what each feature takes, so rules are kept short and never dropped. `oui.find` gives the rules its words ask about beside its results (`directing`, up to three).
+
+No engine is stuffed into every page: the whole of one is read by its name with `oui.guide` (`page` set to the feature's name, as for a page), which adds where it is used, scoped to the pages the session may see; and `oui.find` ranks engines with the actions, a control that runs on one found by its engine's words too ("does the picture generator take a reference picture?").
 
 > **Schema:** [`engine-catalog.json`](schemas/engine-catalog.json) · `https://schemas.closurestudio.ai/oui/v1/engine-catalog.json` · TypeScript: `EngineCatalog` from `@ouispec/contract`
 >
@@ -689,9 +692,17 @@ A page's knowledge names the feature beside each control that runs on it, and th
 > | `variants` | string[] |  | Its variants' names, when it has more than one. |
 > | `summary` | KnowledgeEntry | yes | One paragraph: what it does and its tasks, carried on every page that uses it. |
 > | `detail` | KnowledgeEntry | yes | Each variant in full: what it does, each task with the inputs it takes and its limits, each input, each setting with its range, the limits, and how to write its prompt. |
+> | `directing` | EngineDirecting[] |  | How to direct it for its best result: its engines' prompting rules, each said once, under the variants it holds for. |
 > | `tasks` | EngineTaskWords[] | yes | Its variants' tasks, once each by capability and id, in their words: what the app-wide search joins to a control that declares one, and finds the feature by. |
 > | `inputs` | EngineInputWords[] | yes | What its variants take, once each by label: what the app-wide search says a feature takes, and finds it by. |
 > | `usedBy` | EngineUse[] | yes | Every control and room action that runs on it, on every page it is on. |
+
+> **Schema:** [`generated-knowledge.json#/$defs/EngineDirecting`](schemas/generated-knowledge.json) · `https://schemas.closurestudio.ai/oui/v1/generated-knowledge.json#/$defs/EngineDirecting` · TypeScript: `EngineDirecting` from `@ouispec/contract`
+>
+> | Field | Type | Required | What it is |
+> |---|---|---|---|
+> | `variants` | string[] |  | The variants they hold for, when the feature has more than one. |
+> | `rules` | string[] | yes | The rules, one each, in the catalog's words. |
 
 ## `generate --check` in CI
 

@@ -14,6 +14,7 @@
 import type {
   Engine,
   EngineCatalog,
+  EngineDirecting,
   EngineInput,
   EngineKnowledge,
   EngineLimit,
@@ -28,10 +29,11 @@ import type {
 /** A control's or room action's declaration, as the join reads it. */
 type Declared = Pick<ManifestAction, 'capability' | 'task'>;
 
-/** What a declaration runs on: a feature, and the label of the task it does there. */
+/** What a declaration runs on: a feature, the label of the task it does there, and the variants that can run it when not all can. */
 export interface EngineRun {
   feature: string;
   task?: string;
+  variants?: string[];
 }
 
 /** The catalog as the generator joins it: every engine by capability, and the features people can use. */
@@ -130,15 +132,19 @@ export function declarationProblem(index: EngineIndex, declared: Declared): stri
 /** The features a declaration runs on, each with its task's label: none when it declares no capability or none of its engines is available. */
 export function enginesOf(index: EngineIndex, declared: Declared): EngineRun[] {
   if (!declared.capability) return [];
-  const out = new Map<string, EngineRun>();
+  const out = new Map<string, { run: EngineRun; engines: Engine[] }>();
   for (const engine of (index.byCapability.get(declared.capability) ?? []).filter(available)) {
-    if (out.has(engine.feature)) continue;
     const task = declared.task ? engine.tasks.find(t => t.id === declared.task) : undefined;
     // A task this variant does not do: another variant of the feature may.
     if (declared.task && !task) continue;
-    out.set(engine.feature, { feature: engine.feature, ...(task ? { task: task.label } : {}) });
+    const held = out.get(engine.feature) ?? { run: { feature: engine.feature, ...(task ? { task: task.label } : {}) }, engines: [] };
+    held.engines.push(engine);
+    out.set(engine.feature, held);
   }
-  return [...out.values()];
+  return [...out.values()].map(({ run, engines }) => {
+    const all = index.features.get(run.feature) ?? [];
+    return engines.length < all.length ? { ...run, variants: engines.map(e => e.variant!) } : run;
+  });
 }
 
 // ─── Settings in action schemas ─────────────────────────────────────────────
@@ -365,9 +371,28 @@ function taskLabels(engines: readonly Engine[]): string[] {
   return [...new Set(engines.flatMap(e => e.tasks.map(t => t.label)))];
 }
 
-/** The words the summary closes with: how the rest is read. */
+/** The words the summary closes with: how the rest is read. Its directing rules come with the page that uses it. */
 const READ_WHOLE = (feature: string) =>
-  `Its inputs, settings, limits and how to write its prompt: read "${feature}" whole by its name, as a page is read.`;
+  `Its inputs, settings and limits: read "${feature}" whole by its name, as a page is read.`;
+
+/**
+ * A feature's prompting rules, each said once under the variants it holds
+ * for: variants that share a rule word for word are named together. In the
+ * catalog's order.
+ */
+export function directingOf(engines: readonly Engine[]): EngineDirecting[] {
+  const named = engines.length > 1;
+  const holds = new Map<string, Engine[]>();
+  for (const e of engines) for (const rule of new Set(e.prompting ?? [])) holds.set(rule, [...(holds.get(rule) ?? []), e]);
+  const groups = new Map<string, { by: Engine[]; rules: string[] }>();
+  for (const [rule, by] of holds) {
+    const key = by.map(e => e.id).join('\u0000');
+    const group = groups.get(key) ?? { by, rules: [] };
+    group.rules.push(rule);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(({ by, rules }) => ({ ...(named ? { variants: by.map(e => e.variant!) } : {}), rules }));
+}
 
 /**
  * The knowledge's `engines`: a feature each, in the catalog's order, with
@@ -389,12 +414,14 @@ export function engineKnowledge(index: EngineIndex, uses: ReadonlyMap<string, re
     ]
       .filter(Boolean)
       .join(' ');
+    const directing = directingOf(engines);
     return {
       title: feature,
       capabilities: [...new Set(engines.map(e => e.capability))],
       ...(named ? { variants: engines.map(e => e.variant!) } : {}),
       summary: { title: `${feature}: what it can do`, content: summary },
       detail: { title: `${feature}: everything it can do`, content: engines.map(e => variantText(e, named)).join('\n\n') },
+      ...(directing.length ? { directing } : {}),
       tasks: uniqueBy(
         engines.flatMap(e =>
           e.tasks.map(t => {

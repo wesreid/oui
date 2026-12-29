@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { EngineKnowledge, GeneratedKnowledge, OuiManifest, PageKnowledge } from '@ouispec/contract';
 
-import { createKnowledgeLookup, engineGuideText, engineUsesText, namedEngine, pageEngines, resolveKnowledge, scopeKnowledge } from '../src/index.js';
+import { createKnowledgeLookup, directingBudgetProblems, directingEntry, engineGuideText, engineUsesText, namedEngine, pageEngines, resolveKnowledge, scopeKnowledge } from '../src/index.js';
 import { knowledge as base, manifest as baseManifest } from './support/app-fixture.js';
 
 const imaging: EngineKnowledge = {
@@ -92,6 +92,66 @@ describe('a feature’s engines as a tab reads them', () => {
     const scoped = scopeKnowledge(gated, gate => gate !== 'cast');
     expect(scoped.engines![0].usedBy.map(u => u.tool)).toEqual(['image_studio_generative_remove', 'shell_capture_website']);
     expect(scopeKnowledge(gated, () => true).engines![0].usedBy).toHaveLength(3);
+  });
+});
+
+/** Two variants, one rule of both, and a control on each page: the editor's runs on one variant only. */
+const directed: EngineKnowledge = {
+  ...imaging,
+  variants: ['Pictures', 'Typography'],
+  directing: [
+    { variants: ['Pictures'], rules: ['Name each reference picture’s role.'] },
+    { variants: ['Pictures', 'Typography'], rules: ['Quote the words the picture shows.', 'For a plain wall, ask for a quiet background.'] },
+    { variants: ['Typography'], rules: ['Say how the text is ordered.'] },
+  ],
+  usedBy: imaging.usedBy.map(u => (u.surface === 'page:ImageEditorPage' ? { ...u, variants: ['Pictures'] } : u)).filter(u => u.surface !== 'shell:StudioShell'),
+};
+const withDirected = (pages?: readonly PageKnowledge[]): GeneratedKnowledge => ({ ...withEngines(pages), engines: [directed] });
+
+describe('how to direct a feature, where the work is done', () => {
+  it('rides with the page, last, with the rules of the variants that page runs on and no others', () => {
+    const at = (path: string) => resolveKnowledge(withDirected(), path).entries.at(-1);
+    expect(at('/image/i_1')).toEqual({
+      kind: 'directing',
+      title: 'How to direct Sample Imaging',
+      content: 'Pictures:\n- Name each reference picture’s role.\n- Quote the words the picture shows.\n- For a plain wall, ask for a quiet background.',
+    });
+    // The character's page names no variants: its control may run on any.
+    expect(at('/characters/c_1')!.content).toBe(
+      'Pictures:\n- Name each reference picture’s role.\nPictures, Typography:\n- Quote the words the picture shows.\n- For a plain wall, ask for a quiet background.\nTypography:\n- Say how the text is ordered.',
+    );
+    expect(resolveKnowledge(withDirected(), '/images').entries.some(e => e.kind === 'directing')).toBe(false);
+  });
+
+  it('is not there for a feature with no rules', () => {
+    expect(directingEntry(imaging, new Set(['page:ImageEditorPage']))).toBeNull();
+    expect(resolveKnowledge(withEngines(), '/image/i_1').entries.some(e => e.kind === 'directing')).toBe(false);
+  });
+
+  it('names every page whose rules are over the limit, counting what it is shown and nothing else', () => {
+    const knowledge = withDirected();
+    expect(directingBudgetProblems(knowledge)).toEqual([]);
+    const shown = (path: string) => resolveKnowledge(knowledge, path).entries.filter(e => e.kind === 'directing').reduce((n, e) => n + e.title.length + e.content.length, 0);
+    const character = shown('/characters/c_1');
+    const over = directingBudgetProblems(knowledge, character - 1);
+    expect(over).toMatchObject([{ surface: 'page:CharacterDetailPage', chars: character, limit: character - 1 }]);
+    expect(over[0].message).toContain(`(Sample Imaging ${character})`);
+    expect(directingBudgetProblems(knowledge, character)).toEqual([]);
+  });
+
+  it('is found by what a person asks for, best first, beside results that do not change', () => {
+    const find = (knowledge: GeneratedKnowledge, query: string) =>
+      (createKnowledgeLookup({ knowledge, manifest, location: () => '/images' }).find({ query }) as { data: { results: unknown[]; directing?: { rule: string }[]; note?: string } }).data;
+    const quiet = find(withDirected(), 'quiet background');
+    expect(quiet.directing).toEqual([{ feature: 'Sample Imaging', variants: ['Pictures', 'Typography'], rule: 'For a plain wall, ask for a quiet background.' }]);
+    // Nothing the app does matches; the rule does, so the answer does not say nothing matches.
+    expect(quiet.note).toBeUndefined();
+    // The doing in what is asked is not what is asked about; with what the feature does, one word of the rule is enough.
+    for (const query of ['make a background', 'the wall in a generated picture']) expect(find(withDirected(), query).directing, query).toEqual(quiet.directing);
+    // One shared word of two says nothing about directing.
+    expect(find(withDirected(), 'quiet notifications').directing).toBeUndefined();
+    const plain: GeneratedKnowledge = { ...withDirected(), engines: [{ ...directed, directing: undefined }] };
+    for (const query of ['remove a picture', 'quote the words in a picture']) expect(find(withDirected(), query).results).toEqual(find(plain, query).results);
   });
 });
 

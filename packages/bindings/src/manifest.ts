@@ -29,6 +29,17 @@ export type {
   ReachStep,
 } from '@ouispec/contract';
 
+/**
+ * An entry as a page's turn carries it. `kind: 'directing'` marks how to
+ * direct a feature the page uses (`directingEntry`): short rules the
+ * assistant writes every prompt, script and setting by, which an agent
+ * runtime shows whole and apart from the entries it may cut. A runtime that
+ * does not know the mark shows it as any other entry.
+ */
+export interface ResolvedEntry extends KnowledgeEntry {
+  kind?: 'directing';
+}
+
 /** What rides a turn as `context.uiKnowledge`. */
 export interface ResolvedKnowledge {
   /**
@@ -39,7 +50,7 @@ export interface ResolvedKnowledge {
    * those; one that reads `map` leaves that entry out.
    */
   map?: KnowledgeEntry;
-  entries: KnowledgeEntry[];
+  entries: ResolvedEntry[];
   workflows: KnowledgeRecipe[];
 }
 

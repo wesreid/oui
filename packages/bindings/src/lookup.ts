@@ -9,7 +9,8 @@
  * search is BM25 over each action's title, its own words, where a person finds
  * it, its page, what its input says it takes and the words of the engine task
  * it runs; over each page's title and summary; and over each feature's name,
- * tasks and inputs. It is deterministic: the same words on the same build
+ * tasks and inputs. Beside the results it gives the rules for directing a
+ * feature that the words ask about. It is deterministic: the same words on the same build
  * always give the same results, in the same order. Nothing here names a
  * feature of any app.
  */
@@ -176,6 +177,14 @@ const WEIGHTS = { title: 3, where: 1.5, what: 1, page: 1, engine: 1, inputs: 0.5
 /** Where a page and a feature's engines rank among actions on a tie: after what makes something. */
 const PAGE_RANK = 6;
 const ENGINE_RANK = 3;
+
+/**
+ * An action's own words, as its binding or its room wrote them: its description without the tool's lead-in, its
+ * title, how it is done (`Type into “Director sound”: `) and the sentences that say where it is.
+ */
+export function actionWords(action: ManifestAction): string {
+  return ownWords(action).replace(/^[^“”:]{1,40}“[^”]*”: /, '');
+}
 
 /** An action's own words: its description without the tool's lead-in and the sentences that say where it is. */
 function ownWords(action: ManifestAction): string {
@@ -391,6 +400,17 @@ function summaryWords(item: { summary: { title: string; content: string } }): st
 const K1 = 1.2;
 const B = 0.75;
 
+/** One directing rule of a feature, as the search holds it. */
+interface Rule {
+  feature: string;
+  variants?: readonly string[];
+  rule: string;
+  /** The words it says itself. */
+  own: ReadonlySet<string>;
+  /** Those, and the words of what it directs: its feature, the variants it is for and what the feature does. */
+  words: ReadonlySet<string>;
+}
+
 interface Index {
   entries: Entry[];
   /** How many entries hold each word. */
@@ -406,6 +426,50 @@ function buildIndex(entries: Entry[]): Index {
     for (const word of e.terms.keys()) holding.set(word, (holding.get(word) ?? 0) + 1);
   }
   return { entries, holding, averageLength: entries.length ? total / entries.length : 0 };
+}
+
+// ─── How to direct a feature ─────────────────────────────────────────────────
+
+/** The most directing rules one search gives, beside its results. */
+export const FIND_MAX_RULES = 3;
+
+/** The doing in "create ambience", "add a pause", "make it whisper": stems that say nothing about what to direct. */
+const DOING: ReadonlySet<string> = new Set(['add', 'creat', 'get', 'giv', 'hav', 'mak', 'need', 'put', 'set', 'us', 'want', 'writ']);
+
+function rulesOf(knowledge: GeneratedKnowledge): Rule[] {
+  return (knowledge.engines ?? []).flatMap(engine => {
+    const about = searchWords(`${engine.title} ${engine.summary.content}`);
+    return (engine.directing ?? []).flatMap(({ variants, rules }) =>
+      rules.map(rule => {
+        const own = new Set(searchWords(rule));
+        const words = new Set([...own, ...about, ...searchWords((variants ?? []).join(' '))]);
+        return { feature: engine.title, ...(variants ? { variants } : {}), rule, own, words };
+      }),
+    );
+  });
+}
+
+/**
+ * The directing rules a query asks about ("no background noise", "a pause in the speech"), best first: a rule says the
+ * query's most telling word itself (the one fewest rules say), and with what it directs at least two of its words, or
+ * the one when the query, less its doing (`DOING`), has only one. A word fewer rules say counts more, and one a rule says itself counts double. They come beside the results, whose order they never change.
+ */
+function rulesFor(rules: readonly Rule[], words: readonly string[]): Pick<Rule, 'feature' | 'variants' | 'rule'>[] {
+  const asked = [...new Set(words)].filter(w => !DOING.has(w));
+  const saying = new Map(asked.map(w => [w, rules.filter(r => r.own.has(w)).length]));
+  const fewest = Math.min(...[...saying.values()].filter(n => n > 0));
+  const telling = asked.filter(w => saying.get(w) === fewest);
+  const weight = new Map(asked.map(w => [w, Math.log(1 + rules.length / (1 + saying.get(w)!))]));
+  return rules
+    .map((rule, at) => {
+      const said = asked.filter(w => rule.words.has(w));
+      const fits = said.length >= Math.min(2, asked.length) && telling.some(w => rule.own.has(w));
+      return { rule, at, score: fits ? said.reduce((n, w) => n + weight.get(w)! * (rule.own.has(w) ? 2 : 1), 0) : 0 };
+    })
+    .filter(r => r.score > 0)
+    .sort((a, b) => b.score - a.score || a.at - b.at)
+    .slice(0, FIND_MAX_RULES)
+    .map(({ rule: { feature, variants, rule } }) => ({ feature, ...(variants ? { variants } : {}), rule }));
 }
 
 /** Words as a name is said: lower case, one space between, nothing but letters and digits. */
@@ -506,6 +570,8 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
     key: string | null;
     knowledge: GeneratedKnowledge;
     index: Index;
+    /** How to direct each feature, a rule each. */
+    rules: Rule[];
     pages: AppPage[];
     links: PageLinks;
     /** The kinds of item each page lists, and the one its address opens, by page surface. */
@@ -521,6 +587,7 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
         key,
         knowledge: scoped,
         index: buildIndex(entriesOf(surfaces, pages, scoped)),
+        rules: rulesOf(scoped),
         pages,
         links: pageLinks(pages, surfaces.surfaces),
         kinds: pageKinds(surfaces, pages),
@@ -545,7 +612,7 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
       }
       const words = searchWords(query);
       if (!words.length) return refuse(`"${query}" has no word to search for: say what the capability does.`);
-      const { index, pages, links, knowledge: scoped, kinds } = ready();
+      const { index, rules, pages, links, knowledge: scoped, kinds } = ready();
       const path = location?.() ?? '';
       const onPage = path ? pageAt(scoped, path) : null;
       const current = onPage ? (pages.find(p => p.surface === onPage.surface) ?? null) : null;
@@ -570,6 +637,7 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
       }
       // What the person is looking at: the kinds of item their page lists, and the one it has open.
       const here = current ? kinds.get(current.surface) : undefined;
+      const directing = rulesFor(rules, words);
       const mismatch = current && here ? otherKindNote(current, here, given) : null;
       return {
         success: true,
@@ -587,7 +655,8 @@ export function createKnowledgeLookup({ knowledge, manifest, location, allows }:
             : {}),
           results,
           total: seen.size,
-          ...(results.length
+          ...(directing.length ? { directing } : {}),
+          ...(results.length || directing.length
             ? mismatch
               ? { note: mismatch }
               : {}

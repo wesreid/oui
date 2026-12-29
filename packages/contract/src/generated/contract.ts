@@ -1421,6 +1421,12 @@ export interface EngineKnowledge {
    */
   detail: KnowledgeEntry;
   /**
+   * How to direct it for its best result: its engines' prompting rules, each said once, under
+   * the variants it holds for. A page that runs on the feature carries the rules of the
+   * variants it uses, whole. Absent when no engine has any.
+   */
+  directing?: readonly EngineDirecting[];
+  /**
    * Its variants' tasks, once each by capability and id, in their words: what the app-wide
    * search joins to a control that declares one, and finds the feature by.
    */
@@ -1432,6 +1438,14 @@ export interface EngineKnowledge {
   inputs: readonly EngineInputWords[];
   /** Every control and room action that runs on it, on every page it is on. */
   usedBy: readonly EngineUse[];
+}
+
+/** Rules for directing a feature that hold for the same variants. */
+export interface EngineDirecting {
+  /** The variants they hold for, when the feature has more than one. */
+  variants?: readonly string[];
+  /** The rules, one each, in the catalog's words. */
+  rules: readonly string[];
 }
 
 /** One task of a feature's engines, as the search reads it. */
@@ -1475,6 +1489,8 @@ export interface EngineUse {
   where: string;
   /** The task it does, by the task's label, when it declares one. */
   task?: string;
+  /** The feature's variants that can run it, when that is not all of them. */
+  variants?: readonly string[];
 }
 
 /** What the assistant knows of one page, or one part of the app's frame. */

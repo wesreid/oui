@@ -10,9 +10,12 @@
  */
 import type { EngineKnowledge, EngineUse, GeneratedKnowledge, PageKnowledge } from '@ouispec/contract';
 
+import { routeMatcher, type ResolvedEntry } from './manifest.js';
+
 export type {
   Engine,
   EngineCatalog,
+  EngineDirecting,
   EngineInput,
   EngineKnowledge,
   EngineLimit,
@@ -73,4 +76,72 @@ export function pageEngines(knowledge: GeneratedKnowledge, page: Pick<PageKnowle
 /** The features with only the uses on pages the session may see (`open`, by surface). */
 export function scopeEngines(engines: readonly EngineKnowledge[], open: ReadonlySet<string>): EngineKnowledge[] {
   return engines.map(e => ({ ...e, usedBy: e.usedBy.filter(u => open.has(u.surface)) }));
+}
+
+/**
+ * The most characters the directing rules of one page (with the frame around
+ * it) may take: an agent runtime shows them whole on every turn from that
+ * page, so a build whose page outgrows them fails (`directingBudgetProblems`).
+ */
+export const PAGE_DIRECTING_CHARS = 24_000;
+
+/**
+ * How to direct a feature on a page, whole: each rule once, under the
+ * variants it holds for, of the variants the page's own controls and rooms
+ * run on (`surfaces`: the page and the frame around it). Null when it has no
+ * rule for them.
+ */
+export function directingEntry(engine: EngineKnowledge, surfaces: ReadonlySet<string>): ResolvedEntry | null {
+  const uses = engine.usedBy.filter(u => surfaces.has(u.surface));
+  // A use that names no variants runs on every one of them.
+  const used = uses.length > 0 && uses.every(u => u.variants) ? new Set(uses.flatMap(u => u.variants!)) : null;
+  // Groups that differ only by a variant this page does not use are one here.
+  const groups = new Map<string, string[]>();
+  for (const { variants, rules } of engine.directing ?? []) {
+    const held = variants?.filter(v => !used || used.has(v));
+    if (held && !held.length) continue;
+    const heading = held ? `${held.join(', ')}:` : '';
+    groups.set(heading, [...(groups.get(heading) ?? []), ...rules]);
+  }
+  if (!groups.size) return null;
+  const lines = [...groups].flatMap(([heading, rules]) => [...(heading ? [heading] : []), ...rules.map(rule => `- ${rule}`)]);
+  return { kind: 'directing', title: `How to direct ${engine.title}`, content: lines.join('\n') };
+}
+
+/** A page whose directing rules take more than an agent runtime shows whole. */
+export interface DirectingBudgetProblem {
+  surface: string;
+  chars: number;
+  limit: number;
+  message: string;
+}
+
+/** Every page whose directing rules, with those of the frames around it, are over `limit`, naming what each feature takes. */
+export function directingBudgetProblems(
+  knowledge: Pick<GeneratedKnowledge, 'pages' | 'frames' | 'engines'>,
+  limit = PAGE_DIRECTING_CHARS,
+): DirectingBudgetProblem[] {
+  const byTitle = new Map((knowledge.engines ?? []).map(e => [e.title, e]));
+  return knowledge.pages.flatMap(page => {
+    const frames = (knowledge.frames ?? []).filter(f => f.routes.some(r => page.routes.some(at => routeMatcher(r).test(at))));
+    const parts = [...frames, page];
+    const surfaces = new Set(parts.map(p => p.surface));
+    const entries = [...new Set(parts.flatMap(p => p.engines ?? []))].flatMap(title => {
+      const engine = byTitle.get(title);
+      const entry = engine && directingEntry(engine, surfaces);
+      return entry ? [{ title, chars: entry.title.length + entry.content.length }] : [];
+    });
+    const chars = entries.reduce((n, e) => n + e.chars, 0);
+    if (chars <= limit) return [];
+    return [
+      {
+        surface: page.surface,
+        chars,
+        limit,
+        message:
+          `${page.surface}: how to direct what it runs on takes ${chars} characters, over ${limit} ` +
+          `(${entries.map(e => `${e.title} ${e.chars}`).join(', ')}). Say each rule in fewer words in the engine catalog, and a rule several variants share in the same words.`,
+      },
+    ];
+  });
 }

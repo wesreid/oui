@@ -10,6 +10,7 @@ import { join, relative } from 'node:path';
 import ts from 'typescript';
 
 import {
+  directingBudgetProblems,
   MANIFEST_VERSION,
   stableStringify,
   type GeneratedKnowledge,
@@ -252,6 +253,9 @@ export async function generate(config: GeneratorConfig, options: GenerateOptions
     ...contractFindings('oui-manifest.json', manifest, MANIFEST_FILE, 'the generated manifest'),
     ...contractFindings('generated-knowledge.json', knowledge, KNOWLEDGE_FILE, 'the generated knowledge'),
   );
+
+  // How to direct what a page runs on is shown whole on every turn from it: a page whose rules outgrow that fails here.
+  for (const problem of directingBudgetProblems(knowledge)) errors.push({ file: config.models ?? CONFIG_FILE, line: 0, message: problem.message });
 
   // Every use of a mapped control, once each however many pages render it.
   const found = new Map<string, Tier2Found>();

@@ -6,10 +6,11 @@
  * for it, and the host's prompt (persona or callback) never sees it as context.
  */
 import { describe, expect, it } from 'vitest';
-import { resolveKnowledge } from '@ouispec/bindings';
+import { PAGE_DIRECTING_CHARS, resolveKnowledge } from '@ouispec/bindings';
 import { buildAgentSystemPrompt } from '../prompt/builder.js';
 import {
   CLIENT_KNOWLEDGE_KEY,
+  DIRECTING_PROMPT_CHARS,
   KNOWLEDGE_PROMPT_CHARS,
   KNOWLEDGE_TOOL,
   findNamed,
@@ -171,6 +172,44 @@ describe('knowledge larger than the prompt holds', () => {
       success: false,
       error: expect.stringContaining('"Use the dialog 0"'),
     });
+  });
+});
+
+// "No background noise" was a rule of the video engine the assistant never saw: the page's knowledge said only
+// that the rules existed, and it wrote the prompt without asking for them.
+describe('how to direct what the page runs on', () => {
+  const rules = (feature: string, chars: number) => {
+    const line = `- ${feature}: say what is heard, so a quiet room stays quiet.`;
+    return { kind: 'directing' as const, title: `How to direct ${feature}`, content: Array.from({ length: Math.floor(chars / (line.length + 1)) }, () => line).join('\n') };
+  };
+  const page = { title: 'Studio (/studio/:id)', content: Array.from({ length: 900 }, (_, i) => `- Action ${i} [action_${i}]: what it does here`).join('\n') };
+
+  it('is shown whole in a section of its own, and takes nothing from the page’s knowledge', () => {
+    const video = rules('Video', 6_000);
+    const voice = rules('Voice', 4_000);
+    const without = renderClientKnowledge({ entries: [page], workflows: [] });
+    const text = renderClientKnowledge({ entries: [page, video, voice], workflows: [] });
+    expect(without.length).toBeLessThanOrEqual(KNOWLEDGE_PROMPT_CHARS);
+    expect(text.startsWith(`${without}\n\n## How to Direct What This Page Makes\n\n`)).toBe(true);
+    expect(text.endsWith(`### ${video.title}\n${video.content}\n\n### ${voice.title}\n${voice.content}`)).toBe(true);
+  });
+
+  it('is there with every placement that renders the page’s knowledge', () => {
+    const video = rules('Video', 2_000);
+    const prompt = withClientKnowledge('You are Desk.', { uiKnowledge: { entries: [page, video], workflows: [] } });
+    expect(prompt).toContain(video.content);
+    const alone = renderClientKnowledge({ entries: [video], workflows: [] });
+    expect(alone.startsWith('## How to Direct What This Page Makes')).toBe(true);
+  });
+
+  it('holds the most a build lets a page carry; past its own bound an entry is cut as any other', () => {
+    const most = [rules('Video', PAGE_DIRECTING_CHARS / 2 - 40), rules('Voice', PAGE_DIRECTING_CHARS / 2 - 40)];
+    const text = renderClientKnowledge({ entries: [page, ...most], workflows: [] });
+    for (const entry of most) expect(text).toContain(entry.content);
+    const huge = rules('Everything', DIRECTING_PROMPT_CHARS * 2);
+    const bounded = renderClientKnowledge({ entries: [page, huge], workflows: [] });
+    expect(bounded.length).toBeLessThanOrEqual(KNOWLEDGE_PROMPT_CHARS);
+    expect(bounded).toContain(`more characters of "${huge.title}" are not shown`);
   });
 });
 

@@ -1,5 +1,18 @@
 # @ouispec/contract
 
+## 0.33.0
+
+### Minor Changes
+
+- The agent reads how to direct a page's features on that page, without asking. An engine catalog's `prompting` rules ("say what is heard: for no background noise, write the quiet you want") were only reachable through `ui_guide`, and the page's knowledge said no more than that they existed, so the agent wrote prompts without them.
+
+  - **Contract.** `EngineKnowledge.directing` holds a feature's rules, a group for each set of variants that shares them, and `EngineUse.variants` the variants a page's control runs on. Both are optional: knowledge generated before reads as it did.
+  - **Generator.** It writes both from the catalog. A page whose rules need more than `PAGE_DIRECTING_CHARS` (24,000 characters) fails the build, naming the page. A mapped control in a room says what the binding's own `description` says ("A shot's ambience, effects, and what carries across the cut") where it said only "The text to put in the field".
+  - **Bindings.** `resolveKnowledge` ends the page's entries with one "How to direct …" entry (`kind: 'directing'`) for each feature the page or its open frame runs on, with only the variants it runs on and each shared rule once. `ui_find` answers a query about directing ("no background noise", "create ambience") with up to `FIND_MAX_RULES` rules beside its results (`directing`), which keep their order.
+  - **Worker.** The page's knowledge ends with a section of its own, "How to Direct What This Page Makes", always whole within `DIRECTING_PROMPT_CHARS` (25,000 characters). The page's 12,000 characters are unchanged and give up nothing to it. With `knowledgePlacement: 'index'` the rules are listed by title and read with `ui_guide`, like every other entry.
+
+  A product takes the generator, the bindings and the worker together: an older worker shows the rules as ordinary entries, cut within the page's 12,000 characters.
+
 ## 0.32.0
 
 ### Minor Changes
