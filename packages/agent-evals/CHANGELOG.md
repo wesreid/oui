@@ -1,5 +1,15 @@
 # @ouispec/agent-evals
 
+## 0.68.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @ouispec/contract@0.33.0
+  - @ouispec/bindings@0.33.0
+  - @ouispec/agent-worker@0.68.0
+  - @ouispec/agent-core@0.68.0
+
 ## 0.67.0
 
 ### Minor Changes
