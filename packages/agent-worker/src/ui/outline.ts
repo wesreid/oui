@@ -224,8 +224,8 @@ function foundOptions(schema: Schema, path: string, find: string): SchemaView | 
     return {
       error:
         `This action’s definition lists no options${path ? ` at "${path}"` : ', at any path'}: finding again shows none. ` +
-        'When the control is a choice, the page state’s `choices` names its options, by the control’s id: run the action with the one that means ' +
-        `"${find}", by its value or its name. When it is not named there, it takes text as its description says.`,
+        'When the control is a choice, the page state’s `choices` names its options, by the control’s id: run the action with the one listed there that means ' +
+        `"${find}", even under another name. When it is not named there, it takes text as its description says.`,
     };
   }
   const words = find.toLocaleLowerCase('en').split(/\s+/).filter(Boolean);
