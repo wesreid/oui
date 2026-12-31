@@ -121,16 +121,39 @@ export function canonicalJson(value: unknown): string {
 
 /** SHA-256 of the canonical JSON of a request's params, lowercase hex. Runs wherever WebCrypto does. */
 export async function argsHash(params: unknown): Promise<string> {
-  const canonical = canonicalJson(params);
-  const subtle = await webCrypto();
-  const digest = await subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(canonical),
-  );
+  const digest = await sha256(new TextEncoder().encode(canonicalJson(params)));
   let hex = "";
-  for (const byte of new Uint8Array(digest))
-    hex += byte.toString(16).padStart(2, "0");
+  for (const byte of digest) hex += byte.toString(16).padStart(2, "0");
   return hex;
+}
+
+/** SHA-256 of some bytes, as its 32 bytes. */
+export type Sha256 = (
+  bytes: Uint8Array<ArrayBuffer>,
+) => ArrayBuffer | Uint8Array | Promise<ArrayBuffer | Uint8Array>;
+
+let provided: Sha256 | null = null;
+
+/**
+ * Give `argsHash` a SHA-256 for a runtime without WebCrypto (React Native),
+ * once, before the first approval. Where `crypto.subtle` exists it is used and
+ * this one is not, so a page's script cannot replace it. `null` takes it back.
+ */
+export function provideSha256(digest: Sha256 | null): void {
+  provided = digest;
+}
+
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
+  if (provided && !globalThis.crypto?.subtle) {
+    const digest = new Uint8Array(await provided(bytes));
+    if (digest.length !== 32)
+      throw new Error(
+        `[OUI] the provided SHA-256 returned ${digest.length} bytes, not 32`,
+      );
+    return digest;
+  }
+  const subtle = await webCrypto();
+  return new Uint8Array(await subtle.digest("SHA-256", bytes));
 }
 
 /**
@@ -150,7 +173,7 @@ async function webCrypto(): Promise<SubtleCrypto> {
     // Not Node: fall through to the error below.
   }
   throw new Error(
-    "[OUI] argsHash needs WebCrypto (crypto.subtle), which this runtime does not provide",
+    "[OUI] argsHash needs WebCrypto (crypto.subtle), which this runtime does not provide: give it a SHA-256 with provideSha256",
   );
 }
 

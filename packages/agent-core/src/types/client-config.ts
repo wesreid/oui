@@ -23,6 +23,16 @@ import type { ConversationHold, StaffSpeaker, TakeoverChange } from '../takeover
 
 
 /**
+ * A key-value store with `sessionStorage`'s three methods, whose answers may be
+ * promises: `localStorage`, AsyncStorage and most mobile stores are one as they are.
+ */
+export interface ActiveConversationStorage {
+  getItem: (key: string) => string | null | undefined | Promise<string | null | undefined>;
+  setItem: (key: string, value: string) => unknown;
+  removeItem: (key: string) => unknown;
+}
+
+/**
  * Context sent alongside each message. The SDK collects visible annotations
  * and current route automatically; platforms can add custom metadata.
  */
@@ -381,6 +391,22 @@ export interface AgentClientConfig {
    * Default: "agent-sdk.activeConversation".
    */
   activeConversationKey?: string | false;
+
+  /**
+   * Where the active conversation is remembered instead of `sessionStorage`,
+   * under the same key. An app outside a browser gives its own, for example
+   * React Native's AsyncStorage: its answers may be promises, and a message
+   * sent before the first one arrives waits for it. When it fails, nothing is
+   * remembered and the conversation still works.
+   */
+  activeConversationStorage?: ActiveConversationStorage;
+
+  /**
+   * Where the person is, sent with each message as `currentPath`. Read at each
+   * message. Without it, the address bar's path; an app with routes and no
+   * address bar gives its own.
+   */
+  currentPath?: () => string | undefined;
 
   /**
    * The conversation's room, and the token to join it: the

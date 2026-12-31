@@ -17,11 +17,14 @@ export type {
   ApprovalCardParts,
   ApprovalCardFrameProps,
   ApprovalCardButtonProps,
+  ApprovalCardArgumentsProps,
+  ApprovalCardMessageProps,
   ApprovalCardLabels,
   ApprovalCardElsewhereChannel,
 } from './approvals/ApprovalCard.js';
 
 export type {
+  ActiveConversationStorage,
   AgentApprovalRequest,
   AgentClientConfig,
   AgentContextValue,

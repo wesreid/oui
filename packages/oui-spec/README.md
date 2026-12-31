@@ -325,6 +325,8 @@ Some actions can't be undone: an order placed, a payment made, a message sent, s
 
 `argsHash` is SHA-256 over the RFC 8785 (JCS) canonical JSON of the params, as lowercase hex. Every implementation (the agent runtime, the approval store, this runtime, and engines in other languages) must reproduce [`spec/approval-vectors.json`](./spec/approval-vectors.json), which is also published as `oui-spec/approval-vectors.json`.
 
+It uses WebCrypto (`crypto.subtle`). A runtime without it, such as React Native's Hermes, gives a SHA-256 once at startup: `provideSha256((bytes) => digest)`, from `oui-spec/spec`, where the digest is the 32 bytes as an `ArrayBuffer` or `Uint8Array`, or a promise of them. Where WebCrypto exists, it is used and the provided one is not.
+
 ---
 
 ## Polling & Async Operations

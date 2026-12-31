@@ -9,6 +9,7 @@
  * The browser entry is the main entry less the schema loader, which reads
  * files with node:fs.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as browser from '../browser.js';
 import * as main from '../index.js';
@@ -25,5 +26,15 @@ describe('the browser entry', () => {
     expect(browser).toHaveProperty('DEFAULT_ATTACHMENT_LIMITS');
     expect(browser).toHaveProperty('attachmentKindOf');
     expect(browser).toHaveProperty('attachmentRefusal');
+  });
+
+  it('is what React Native resolves too: Metro reads the `react-native` condition, never `browser`', () => {
+    const { exports } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+      exports: Record<string, Record<string, string>>;
+    };
+    const entry = exports['.']!;
+    expect(entry['react-native']).toBe(entry.browser);
+    const conditions = Object.keys(entry);
+    expect(conditions.indexOf('react-native')).toBeLessThan(conditions.indexOf('import'));
   });
 });

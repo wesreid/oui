@@ -1,5 +1,13 @@
 # @ouispec/agent-core
 
+## 0.68.2
+
+### Patch Changes
+
+- The agent's provider runs in React Native. `@ouispec/agent-core` resolves to its browser entry under the `react-native` condition; the provider needs no `document`, `location` or `sessionStorage`; `config.currentPath` says where the person is and `config.activeConversationStorage` keeps the conversation an app returns to; `provideSha256` gives `argsHash` a SHA-256 where there is no WebCrypto. `ApprovalCard` takes every part it draws: `Arguments` and `Message` as well as `Card` and `Button`. `react-dom` is an optional peer.
+- Updated dependencies
+  - oui-spec@0.20.2
+
 ## 0.68.0
 
 ### Patch Changes

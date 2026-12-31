@@ -40,9 +40,23 @@ export interface ApprovalCardButtonProps {
   children?: ReactNode;
 }
 
+/** What the call will be made with, in the action's own labels: at least one. */
+export interface ApprovalCardArgumentsProps {
+  items: readonly { name: string; label: string; value: string }[];
+}
+
+/** One line under the arguments: that it waits, that it expired, how it was decided (`status`) or why it failed (`alert`). */
+export interface ApprovalCardMessageProps {
+  role?: 'status' | 'alert';
+  children?: ReactNode;
+}
+
+/** Everything the card draws. An app that draws no HTML (React Native) gives all four. */
 export interface ApprovalCardParts {
   Card: ComponentType<ApprovalCardFrameProps>;
   Button: ComponentType<ApprovalCardButtonProps>;
+  Arguments: ComponentType<ApprovalCardArgumentsProps>;
+  Message: ComponentType<ApprovalCardMessageProps>;
 }
 
 /** The conversation channels a person can decide an approval in, outside the card. */
@@ -61,7 +75,7 @@ export interface ApprovalCardLabels {
 }
 
 export interface ApprovalCardProps {
-  /** The host's own card and button. Default: plain, unstyled HTML. */
+  /** The host's own parts. Default: plain, unstyled HTML. */
   components?: Partial<ApprovalCardParts>;
   /** The card's own words, for another language. `approvedBy` and `declinedBy` may name only some channels. */
   labels?: Partial<Omit<ApprovalCardLabels, 'approvedBy' | 'declinedBy'>> & {
@@ -99,6 +113,23 @@ function PlainButton({ onClick, disabled, children }: ApprovalCardButtonProps) {
   );
 }
 
+function PlainArguments({ items }: ApprovalCardArgumentsProps) {
+  return (
+    <dl>
+      {items.map(arg => (
+        <React.Fragment key={arg.name}>
+          <dt>{arg.label}</dt>
+          <dd>{arg.value}</dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  );
+}
+
+function PlainMessage({ role, children }: ApprovalCardMessageProps) {
+  return <p role={role}>{children}</p>;
+}
+
 /** Renders nothing until a turn stops for the user's approval. */
 export function ApprovalCard({ components, labels }: ApprovalCardProps) {
   const decision = useContext(ApprovalDecisionContext);
@@ -109,6 +140,8 @@ export function ApprovalCard({ components, labels }: ApprovalCardProps) {
 
   const Card = components?.Card ?? PlainCard;
   const Button = components?.Button ?? PlainButton;
+  const Arguments = components?.Arguments ?? PlainArguments;
+  const Message = components?.Message ?? PlainMessage;
   const text: ApprovalCardLabels = {
     ...DEFAULT_LABELS,
     ...labels,
@@ -117,17 +150,7 @@ export function ApprovalCard({ components, labels }: ApprovalCardProps) {
   };
   const closed = expired || error !== null;
   const { preview } = pending;
-  const argumentList =
-    preview.arguments.length > 0 ? (
-      <dl>
-        {preview.arguments.map(arg => (
-          <React.Fragment key={arg.name}>
-            <dt>{arg.label}</dt>
-            <dd>{arg.value}</dd>
-          </React.Fragment>
-        ))}
-      </dl>
-    ) : null;
+  const argumentList = preview.arguments.length > 0 ? <Arguments items={preview.arguments} /> : null;
 
   // Decided by voice, on the phone or in chat: the card says how, and no longer decides.
   if (decidedElsewhere) {
@@ -144,7 +167,7 @@ export function ApprovalCard({ components, labels }: ApprovalCardProps) {
         }
       >
         {argumentList}
-        <p role="status">{said}</p>
+        <Message role="status">{said}</Message>
       </Card>
     );
   }
@@ -172,7 +195,7 @@ export function ApprovalCard({ components, labels }: ApprovalCardProps) {
       }
     >
       {argumentList}
-      {error !== null ? <p role="alert">{error}</p> : <p>{expired ? text.expired : text.waiting}</p>}
+      {error !== null ? <Message role="alert">{error}</Message> : <Message>{expired ? text.expired : text.waiting}</Message>}
     </Card>
   );
 }

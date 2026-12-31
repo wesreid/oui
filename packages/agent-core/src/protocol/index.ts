@@ -285,7 +285,7 @@ export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: s
     case AGENT_SOCKET_EVENTS.TOOL_CALL_STARTED:
       return {
         type: 'intent_call',
-        id: (payload.callId as string) ?? (payload.toolUseId as string) ?? crypto.randomUUID(),
+        id: (payload.callId as string) ?? (payload.toolUseId as string) ?? unnamedCallId(),
         intentId: (payload.toolName as string) ?? (payload.name as string) ?? 'unknown',
         // The worker sends the call's arguments as `input`.
         parameters:
@@ -381,4 +381,10 @@ export function parseSocketEvent(event: string, data: unknown, fallbackTurnId: s
     default:
       return null;
   }
+}
+
+let unnamedCalls = 0;
+/** An id for a call the worker sent without one. `crypto.randomUUID` is missing outside secure contexts and in React Native. */
+function unnamedCallId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `call_${Date.now().toString(36)}_${++unnamedCalls}`;
 }

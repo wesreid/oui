@@ -21,4 +21,27 @@ npm install @ouispec/agent-react
 - `config.textOf`: set it to the worker's own `textOf`. Text streams as it is written under either setting: nothing in a model's stream says a round will call a tool before its text has ended, so holding a round's text would delay every reply's first word. With `final-round`, the worker does not store a round's working text (text from a round that called tools and was followed by another), so a conversation read back shows only the turn's final words. In the live view, the turn's message marks how much of its `content` was working text (`AgentMessage.workingChars`, set when such a round's `round_end` arrives with `final: false`). A panel can set that text apart, as the stored history will. Nothing the person has seen is taken away.
 - `useFeedback`, `storedToAgentMessages`, and the view annotations.
 
-React 18 or 19 is a peer dependency. It releases with the rest of the agent SDK, under one version: see [VERSIONING.md](https://github.com/wesreid/oui/blob/main/VERSIONING.md).
+## React Native
+
+The provider, its hooks and `ApprovalCard` run without a document. Give the card all four of its parts (`components={{ Card, Button, Arguments, Message }}`), drawn with native views: its defaults are HTML. The entity components and `useViewAnnotation` need HTML elements. Three things a page has and an app gives itself:
+
+```tsx
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Crypto from 'expo-crypto';
+import { provideSha256 } from 'oui-spec/spec';
+
+// Hermes has no WebCrypto: without a SHA-256, an approved action is refused.
+provideSha256((bytes) => Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, bytes));
+
+const config: AgentClientConfig = {
+  // ...
+  currentPath: () => currentRoute(),          // there is no address bar to read
+  activeConversationStorage: AsyncStorage,    // there is no sessionStorage: the conversation the app returns to
+};
+```
+
+- `currentPath` is read at each message. A page can give it too, when its route is not its address.
+- `activeConversationStorage` may answer with promises. A message sent before the first answer waits for it and goes to the remembered conversation; one the person opens or starts meanwhile stays open. It is used only with `getConversation`.
+- The keyboard shortcut is not set, `useFeedback` tells no page, and `debug.exportSession` throws: save or share `debug.sessionRecord()`.
+
+React 18 or 19 is a peer dependency; `react-dom` is optional. It releases with the rest of the agent SDK, under one version: see [VERSIONING.md](https://github.com/wesreid/oui/blob/main/VERSIONING.md).

@@ -8,6 +8,12 @@ export interface FeedbackActions {
   recordImplicit: (turnId: string, signal: 'positive' | 'negative', detail?: string) => void;
 }
 
+/** Told to the page as `agent:feedback`, where there is one: a runtime without DOM events has no listener for it. */
+function announce(record: FeedbackRecord): void {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('agent:feedback', { detail: record }));
+}
+
 export function useFeedback(): FeedbackActions {
   useAgent(); // validate agent context is available
 
@@ -20,7 +26,7 @@ export function useFeedback(): FeedbackActions {
       timestamp: Date.now(),
     };
     // Emit to learning surface if available
-    window.dispatchEvent(new CustomEvent('agent:feedback', { detail: record }));
+    announce(record);
   }, []);
 
   const thumbsDown = useCallback((turnId: string, detail?: string) => {
@@ -31,7 +37,7 @@ export function useFeedback(): FeedbackActions {
       detail,
       timestamp: Date.now(),
     };
-    window.dispatchEvent(new CustomEvent('agent:feedback', { detail: record }));
+    announce(record);
   }, []);
 
   const recordImplicit = useCallback((turnId: string, signal: 'positive' | 'negative', detail?: string) => {
@@ -42,7 +48,7 @@ export function useFeedback(): FeedbackActions {
       detail,
       timestamp: Date.now(),
     };
-    window.dispatchEvent(new CustomEvent('agent:feedback', { detail: record }));
+    announce(record);
   }, []);
 
   return { thumbsUp, thumbsDown, recordImplicit };
