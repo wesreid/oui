@@ -7,4 +7,4 @@
  * approval store. Every other implementation (the Rust gateway, an engine in
  * another language) is held to `oui-spec/approval-vectors.json`.
  */
-export { argsHash, canonicalJson, ARGS_HASH_PATTERN } from 'oui-spec/spec';
+export { argsHash, canonicalJson, ARGS_HASH_PATTERN, provideSha256, type Sha256 } from 'oui-spec/spec';

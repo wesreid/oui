@@ -4,9 +4,10 @@
  * compute it identically, and the published vectors hold every implementation
  * to it. The vectors were computed independently of this code (`provenance`).
  */
-import { describe, expect, it } from 'vitest';
+import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { argsHash, canonicalJson } from '../../src/spec/approval.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { argsHash, canonicalJson, provideSha256 } from '../../src/spec/approval.js';
 
 interface VectorFile {
   vectors: Array<{ name: string; json: string; canonical: string; sha256: string }>;
@@ -33,5 +34,38 @@ describe('the published vectors', () => {
   it('refuses what JSON cannot carry, and leaves out undefined members as the wire does', () => {
     for (const bad of [NaN, Infinity, 10n, () => 1, new Date(0), [undefined]]) expect(() => canonicalJson({ v: bad })).toThrow();
     expect(canonicalJson({ b: 1, a: undefined })).toBe('{"b":1}');
+  });
+});
+
+describe('a runtime without WebCrypto', () => {
+  const nodeSha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest();
+  afterEach(() => {
+    provideSha256(null);
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['a Uint8Array', (bytes: Uint8Array) => new Uint8Array(nodeSha256(bytes))],
+    ['an ArrayBuffer, later', async (bytes: Uint8Array) => new Uint8Array(nodeSha256(bytes)).buffer],
+  ] as const)('hashes every vector with a provided SHA-256 that answers with %s', async (_name, digest) => {
+    vi.stubGlobal('crypto', undefined);
+    const asked = vi.fn(digest);
+    provideSha256(asked);
+    for (const v of file.vectors) expect(await argsHash(JSON.parse(v.json))).toBe(v.sha256);
+    expect(asked).toHaveBeenCalledTimes(file.vectors.length);
+  });
+
+  it('refuses a digest that is not 32 bytes', async () => {
+    vi.stubGlobal('crypto', undefined);
+    provideSha256(() => new Uint8Array(20));
+    await expect(argsHash({})).rejects.toThrow(/20 bytes, not 32/);
+  });
+
+  it('is not asked where WebCrypto exists', async () => {
+    vi.stubGlobal('crypto', webcrypto); // Node 18 has it only on node:crypto
+    const asked = vi.fn(() => new Uint8Array(32));
+    provideSha256(asked);
+    expect(await argsHash({})).toBe(nodeSha256(new TextEncoder().encode('{}')).toString('hex'));
+    expect(asked).not.toHaveBeenCalled();
   });
 });

@@ -29,6 +29,7 @@ import type { AgentProtocolEvent } from '@ouispec/agent-core';
 import { ALL_AGENT_SOCKET_EVENTS, isWorkingRound, parseSocketEvent } from '@ouispec/agent-core';
 import type { SocketLike } from '@ouispec/agent-core';
 import { browserTimeZone } from './time-zone.js';
+import { createRememberedConversation, type RememberedConversation } from './remembered-conversation.js';
 import { createSocketIOSocket } from './socketio.js';
 import type {
   AgentConversationChanges,
@@ -63,7 +64,6 @@ import { createWorkResumer, type TabTurnEnd, type WorkResumer } from './resume-a
 const AgentContext = createContext<AgentContextValue | null>(null);
 
 const MAX_DEBUG_LOGS = 500;
-const DEFAULT_ACTIVE_CONVERSATION_KEY = 'agent-sdk.activeConversation';
 const HISTORY_PAGE_SIZE = 20;
 /** How long the card waits for the approval store to answer a click. */
 const APPROVAL_DECIDE_TIMEOUT_MS = 10_000;
@@ -74,32 +74,6 @@ export const STOP_CONFIRM_TIMEOUT_MS = 10_000;
 /** How many ended turns the tab remembers, to ignore what they still send. */
 const ENDED_TURNS_REMEMBERED = 20;
 
-/**
- * The tab's remembered active conversation, in `sessionStorage` so a reload
- * returns to it and a new tab starts fresh. Storage can be missing or throw
- * (private windows, blocked site data): then nothing is remembered.
- */
-function sessionKeyOf(config: AgentClientConfig): string | null {
-  if (!config.getConversation || config.activeConversationKey === false) return null;
-  return config.activeConversationKey ?? DEFAULT_ACTIVE_CONVERSATION_KEY;
-}
-function readRemembered(key: string | null): string | null {
-  if (!key) return null;
-  try {
-    return window.sessionStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function writeRemembered(key: string | null, conversationId: string | null): void {
-  if (!key) return;
-  try {
-    if (conversationId) window.sessionStorage.setItem(key, conversationId);
-    else window.sessionStorage.removeItem(key);
-  } catch {
-    // Nothing is remembered; the conversation still works.
-  }
-}
 /**
  * Whether a conversation still belongs in a list with this filter after a
  * change. Only what the SDK can see is checked: a search is the platform's.
@@ -115,6 +89,12 @@ function passesFilter(summary: AgentConversationSummary, filter: AgentConversati
 /** How a turn's `done` says it ended, as the resume after work reads it. */
 function endOf(event: { endReason?: TurnEndReason; stopReason?: TurnStoppedReason }): TabTurnEnd {
   return event.stopReason ? { kind: 'stopped', reason: event.stopReason } : { kind: 'ended', ...(event.endReason ? { reason: event.endReason } : {}) };
+}
+
+/** Where the person is: what the host says, or the address bar's path. Some runtimes have a `window` and no `location`. */
+function currentPathOf(config: AgentClientConfig): string | undefined {
+  if (config.currentPath) return config.currentPath();
+  return typeof window === 'undefined' ? undefined : window.location?.pathname;
 }
 
 function reasonOf(err: unknown): string {
@@ -212,6 +192,8 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
   const streamBufferRef = useRef<string>('');
   const roundPrefixRef = useRef<string>('');
   const configRef = useRef(config);
+  const rememberedRef = useRef<RememberedConversation | null>(null);
+  rememberedRef.current ??= createRememberedConversation(() => configRef.current);
   // Starts a turn by itself when work the assistant started ends after its turn (config.settledWork): made below.
   const resumerRef = useRef<WorkResumer | null>(null);
   const debugEnabledRef = useRef(debugEnabled);
@@ -226,7 +208,7 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
     if (id !== conversationIdRef.current) resumerRef.current?.conversationChanged();
     conversationIdRef.current = id;
     setConversationId(id);
-    writeRemembered(sessionKeyOf(configRef.current), id);
+    rememberedRef.current?.write(id);
   }, []);
 
   const addDebugLog = useCallback((level: DebugLogLevel, ns: DebugLogNamespace, message: string, data?: unknown) => {
@@ -330,8 +312,9 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
     };
   }, [config.realtime.url]);
 
-  // Keyboard shortcut
+  // Keyboard shortcut, where there is a document to hear the keys
   useEffect(() => {
+    if (typeof document === 'undefined') return;
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === shortcutKey) {
         e.preventDefault();
@@ -879,7 +862,7 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
     const annotations = annotationRegistry.getVisibleAnnotations();
     const timeZone = browserTimeZone();
     return {
-      currentPath: typeof window !== 'undefined' ? window.location.pathname : undefined,
+      currentPath: currentPathOf(configRef.current),
       visibleAnnotations: annotations,
       // The user's clock: the worker names today's date in this zone on every turn.
       ...(timeZone ? { timeZone } : {}),
@@ -1268,10 +1251,27 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
     if (id) void loadConversation(id, { restoring: false });
   };
 
-  // Return to the tab's conversation after a reload.
+  // Return to the remembered conversation: the tab's after a reload, an app's when it opens again.
   useEffect(() => {
-    const remembered = readRemembered(sessionKeyOf(configRef.current));
-    if (remembered) void loadConversation(remembered, { restoring: true });
+    const remembered = rememberedRef.current?.read() ?? null;
+    if (remembered === null) return;
+    if (typeof remembered === 'string') {
+      if (remembered) void loadConversation(remembered, { restoring: true });
+      return;
+    }
+    // The storage answers later. Until it does, a message or a file waits for it (`ensureConversation`),
+    // and a conversation opened or started in the meantime is the one that stays.
+    const seq = ++loadSeqRef.current;
+    const reading = remembered
+      .then(id => (id && seq === loadSeqRef.current ? loadConversation(id, { restoring: true }) : undefined))
+      .finally(() => {
+        if (pendingLoadRef.current === reading) pendingLoadRef.current = null;
+      });
+    pendingLoadRef.current = reading;
+    return () => {
+      // Unmounted before the storage answered: nothing is loaded.
+      if (seq === loadSeqRef.current) loadSeqRef.current++;
+    };
   }, [loadConversation]);
 
   const refreshHistory = useCallback(async (filter?: AgentConversationFilter) => {
@@ -1427,14 +1427,17 @@ export function AgentProvider({ config, children }: { config: AgentClientConfig;
         logs: debugLogs,
       },
       environment: {
-        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
-        url: typeof window !== 'undefined' ? window.location.href : 'unknown',
+        userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || 'unknown',
+        url: (typeof window !== 'undefined' && window.location?.href) || currentPathOf(configRef.current) || 'unknown',
         realtimeUrl: config.realtime.url,
       },
     };
   }, [conversationId, currentTurnId, connected, isStreaming, messages, reasoning, debugEnabled, debugLogs, config.realtime.url]);
 
   const exportSession = useCallback(() => {
+    if (typeof document === 'undefined') {
+      throw new Error('[agent-sdk] exportSession downloads a file, which needs a document: save or share debug.sessionRecord() instead');
+    }
     const blob = new Blob([JSON.stringify(sessionRecord(), null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

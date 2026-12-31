@@ -1,7 +1,7 @@
 /**
  * Re-export the config type for convenience.
  */
-export type { AgentClientConfig } from '@ouispec/agent-core';
+export type { ActiveConversationStorage, AgentClientConfig } from '@ouispec/agent-core';
 import type { AttachmentRef, MessageInput } from '@ouispec/agent-core';
 import type { ComposerAttachmentsState, NotSentReason } from './attachments.js';
 

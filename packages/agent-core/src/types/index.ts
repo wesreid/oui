@@ -17,6 +17,7 @@ export type {
 } from './schema-types.js';
 
 export type {
+  ActiveConversationStorage,
   AgentClientConfig,
   AgentRealtimeConfig,
   SocketLike,
