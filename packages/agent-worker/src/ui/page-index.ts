@@ -556,8 +556,11 @@ export type ActionNameResolution = { id: string } | { ambiguous: string[] } | nu
  * line gives it, the rest of an id after its surface's shared start: it means
  * the one action whose surface folds a start that, with the name, is that
  * action's id. A name more than one surface's start makes an action of is
- * ambiguous, and never resolved: the caller refuses it with the full ids. The
- * one resolver `ui_act`, `ui_describe` and an action called as a tool share.
+ * ambiguous, and never resolved: the caller refuses it with the full ids. A name
+ * neither reading knows may have only the front of its surface's start before the
+ * line's name (`storyboard_cut_type` for `storyboard_cut_editor_storyboard_type`,
+ * the middle left out): it means that action when it is the only one. The one
+ * resolver `ui_act`, `ui_describe` and an action called as a tool share.
  */
 export function resolveActionName(page: readonly PageSurface[], name: string): ActionNameResolution {
   const { actions } = pageActions(page);
@@ -570,6 +573,17 @@ export function resolveActionName(page: readonly PageSurface[], name: string): A
     if (!prefix || name.startsWith(prefix)) continue;
     const id = `${prefix}${name}`;
     if (owner.get(id) === surface) meant.push(id);
+  }
+  // Read last, when nothing else is meant: the front of a surface's start put before a line's name.
+  if (meant.length === 0) {
+    for (const surface of page) {
+      const prefix = folded.get(surface.id) ?? '';
+      for (let end = prefix.indexOf('_') + 1; end > 0 && end < prefix.length; end = prefix.indexOf('_', end) + 1) {
+        if (!name.startsWith(prefix.slice(0, end))) break;
+        const id = `${prefix}${name.slice(end)}`;
+        if (owner.get(id) === surface && !meant.includes(id)) meant.push(id);
+      }
+    }
   }
   if (meant.length === 0) return null;
   return meant.length === 1 ? { id: meant[0] } : { ambiguous: meant };

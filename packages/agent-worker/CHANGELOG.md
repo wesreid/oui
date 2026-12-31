@@ -5,6 +5,7 @@
 ### Patch Changes
 
 - `ui_describe` with `find` on an action whose definition lists no options (a choice whose options are known only while it is drawn) says so at once and points to the page state's `choices`, instead of asking for a path that finds none either. The assistant used to search twice and then guess; it now runs the action on its next call.
+- An action's name with only the front of its surface's start before it (`storyboard_cut_type` for `storyboard_cut_editor_storyboard_type`) is read as the one action it means. One that could mean several is refused with their full ids, as before.
 
 ## 0.68.0
 
