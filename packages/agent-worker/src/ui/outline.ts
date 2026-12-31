@@ -202,6 +202,13 @@ function searchedChoice(schema: Schema, path: string): { schema: Schema; path: s
   return choices.length === 1 ? choices[0] : null;
 }
 
+/** Whether a schema lists the options of a choice anywhere a path can open. */
+function holdsChoice(schema: Schema): boolean {
+  if (Array.isArray(schema.enum)) return true;
+  const parts = [...Object.values(propertiesOf(schema)), ...(isSchema(schema.items) ? [schema.items] : []), ...(unionOf(schema) ?? [])];
+  return parts.some(holdsChoice);
+}
+
 /**
  * The options of a choice whose value or name holds every word of `find`, ignoring case: how an
  * assistant finds the option it wants among hundreds (a language among 646) that no page lists.
@@ -209,7 +216,17 @@ function searchedChoice(schema: Schema, path: string): { schema: Schema; path: s
 function foundOptions(schema: Schema, path: string, find: string): SchemaView | { error: string } {
   const choice = searchedChoice(schema, path);
   if (!choice) {
-    return { error: `${path ? `"${path}"` : 'The input'} is no choice to find options in: open the choice with its path, then find.` };
+    // A definition with a choice in it: which one to search was not said.
+    if (holdsChoice(schema)) {
+      return { error: `${path ? `"${path}"` : 'The input'} is no choice to find options in: open the choice with its path, then find.` };
+    }
+    // A control whose options are known only while it is drawn declares none: opening another path finds none either.
+    return {
+      error:
+        `This action’s definition lists no options${path ? ` at "${path}"` : ', at any path'}: finding again shows none. ` +
+        'When the control is a choice, the page state’s `choices` names its options, by the control’s id: run the action with the one that means ' +
+        `"${find}", by its value or its name. When it is not named there, it takes text as its description says.`,
+    };
   }
   const words = find.toLocaleLowerCase('en').split(/\s+/).filter(Boolean);
   const values = choice.schema.enum as unknown[];
