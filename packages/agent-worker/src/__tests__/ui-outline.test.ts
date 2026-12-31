@@ -249,7 +249,24 @@ describe('a choice of hundreds of options, described', () => {
     expect('text' in none && none.text).toContain('has no option whose value or name holds "klingon"');
   });
 
-  it('says when there is no choice to find options in', () => {
-    expect(describeSchema({ type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } }, { find: 'x' })).toHaveProperty('error');
+  it('says to open the choice when the input holds some and none was named', () => {
+    const two = { type: 'object', properties: { a: { type: 'string', enum: ['x', 'y'] }, b: { type: 'string', enum: ['z'] } } };
+    const view = describeSchema(two, { find: 'x' });
+    expect('error' in view && view.error).toContain('open the choice with its path');
+    const inside = { type: 'object', properties: { styles: { type: 'array', items: { type: 'object', properties: { fill: { type: 'string', enum: ['x'] } } } } } };
+    const nested = describeSchema(inside, { find: 'x' });
+    expect('error' in nested && nested.error).toContain('open the choice with its path');
+  });
+
+  it('points to the page state’s choices when the definition lists no options, so no second search is made', () => {
+    const cut = { type: 'object', properties: { item: { type: 'string' }, value: { type: 'string', description: 'The option to choose' } } };
+    for (const options of [{ find: 'crossfade' }, { path: 'value', find: 'crossfade' }]) {
+      const view = describeSchema(cut, options);
+      const error = 'error' in view ? view.error : '';
+      expect(error).toContain('lists no options');
+      expect(error).toContain('the page state’s `choices`');
+      expect(error).toContain('"crossfade"');
+      expect(error).not.toContain('open the choice with its path');
+    }
   });
 });

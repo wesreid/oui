@@ -329,6 +329,20 @@ describe('a start the client declares from its whole catalog', () => {
     expect(resolveActionName([one], 'shot_add')).toEqual({ id: 'storyboard_editor_storyboard_shot_add' });
   });
 
+  it('reads a line’s name with only the front of its surface’s start before it, when one action alone is meant', () => {
+    const start = 'storyboard_cut_editor_storyboard_';
+    const cuts: PageSurface = { ...shown([`${start}director_cut_type`, `${start}shot_add`], start), id: 'room:storyboard-cut' };
+    const board = shown(['storyboard_editor_storyboard_shot_add', 'storyboard_editor_storyboard_music_level'], 'storyboard_editor_storyboard_');
+    expect(resolveActionName([board, cuts], 'storyboard_cut_director_cut_type')).toEqual({ id: `${start}director_cut_type` });
+    expect(resolveActionName([board, cuts], 'storyboard_cut_editor_director_cut_type')).toEqual({ id: `${start}director_cut_type` });
+    expect(resolveActionName([board, cuts], 'storyboard_music_level')).toEqual({ id: 'storyboard_editor_storyboard_music_level' });
+    // Two surfaces' starts begin with "storyboard_" and both have a shot_add: never guessed.
+    expect(resolveActionName([board, cuts], 'storyboard_shot_add')).toEqual({ ambiguous: ['storyboard_editor_storyboard_shot_add', `${start}shot_add`] });
+    // An end no action has, and part of a word of the start, mean nothing.
+    expect(resolveActionName([board, cuts], 'storyboard_cut_director_cut')).toBeNull();
+    expect(resolveActionName([board, cuts], 'story_director_cut_type')).toBeNull();
+  });
+
   it('folds nothing when the client declares there is none, or when an action shown does not start with it', () => {
     const ids = ['video_editor_a', 'video_editor_b', 'video_editor_c', 'video_editor_d', 'video_editor_e', 'video_editor_f', 'video_editor_g'];
     expect(sharedIdPrefix(shown(ids, ''))).toBe('');
