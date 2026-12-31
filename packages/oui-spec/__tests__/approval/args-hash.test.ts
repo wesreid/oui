@@ -4,7 +4,7 @@
  * compute it identically, and the published vectors hold every implementation
  * to it. The vectors were computed independently of this code (`provenance`).
  */
-import { createHash } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { argsHash, canonicalJson, provideSha256 } from '../../src/spec/approval.js';
@@ -62,6 +62,7 @@ describe('a runtime without WebCrypto', () => {
   });
 
   it('is not asked where WebCrypto exists', async () => {
+    vi.stubGlobal('crypto', webcrypto); // Node 18 has it only on node:crypto
     const asked = vi.fn(() => new Uint8Array(32));
     provideSha256(asked);
     expect(await argsHash({})).toBe(nodeSha256(new TextEncoder().encode('{}')).toString('hex'));
